@@ -405,7 +405,7 @@ const TT = {
   count() { return this.ok ? this.idx.length : 0; },
   async init() {
     if (!(await Save.open())) return; this.ok = true;
-    this.idx = (await Save.getK('tt:index')) || []; this.saved = new Set((await Save.getK('tt:assets')) || []);
+    await Pages.ready; this.idx = (await Save.getK(Pages.ttKey('index'))) || []; this.saved = new Set((await Save.getK('tt:assets')) || []);
     setInterval(() => this.tick(), 30000); addEventListener('visibilitychange', () => { if (document.hidden) this.tick(true); });
     setTimeout(() => this.tick(true), 5000);
   },
@@ -423,21 +423,21 @@ const TT = {
     this.busy = true; try { await this.store(snap, h); } finally { this.busy = false; }
   },
   async store(snap, h) {
-    const t = Date.now(); await Save.put('tt:' + t, snap);
+    const t = Date.now(); const pg = Pages.cur; await Save.put(Pages.ttKey(t, pg), snap);
     const need = [...new Set(D.shapes.map(s => s.asset).filter(a => a && !this.saved.has(a) && D.assets.get(a)))];
     for (const a of need) { await Save.put('tta:' + a, D.assets.get(a).src); this.saved.add(a); }
     if (need.length) await Save.put('tt:assets', [...this.saved]);
-    this.idx.push({ t, h, n: D.shapes.length }); await this.thin(); await Save.put('tt:index', this.idx);
+    if (pg !== Pages.cur) return; this.idx.push({ t, h, n: D.shapes.length }); await this.thin(); await Save.put(Pages.ttKey('index', pg), this.idx);
   },
   async thin() { // all of the last day; one an hour before that; at most 500
     const now = Date.now(), keep = [], drop = []; let hr = null;
     for (const e of this.idx) { if (now - e.t > 864e5) { const k = Math.floor(e.t / 36e5); if (k === hr) { drop.push(e); continue; } hr = k; } keep.push(e); }
     while (keep.length > 500) drop.push(keep.shift());
-    for (const e of drop) await Save.del('tt:' + e.t);
+    for (const e of drop) await Save.del(Pages.ttKey(e.t));
     this.idx = keep;
   },
   async load(e) {
-    const snap = await Save.getK('tt:' + e.t); if (!snap) return null;
+    const snap = await Save.getK(Pages.ttKey(e.t)); if (!snap) return null;
     const shapes = JSON.parse(snap);
     for (const s of shapes) if (s.asset && !D.assets.get(s.asset)) { const src = await Save.getK('tta:' + s.asset); if (src) Assets.put(s.asset, src); }
     return shapes;

@@ -9,9 +9,11 @@ function seedWelcome() {
 }
 (async () => {
   themeInit(); R.init(); Tools.init(); UI.init();
+  await Pages.init();
   let ok = false; try { ok = await Save.load(); } catch (e) { console.warn(e); }
-  if (!ok) { seedWelcome(); H.reset(); }
+  if (!ok) { if (Pages.cur === 'main' && Pages.list.length === 1) seedWelcome(); else D.cam = { x: R.W / 2, y: R.H / 2, z: 1 }; H.reset(); }
+  Pages.ui();
   Embeds.sync(); UI.onSel(); UI.hist(); R.dirty();
-  document.title = D.name + ' · Muse Board';
+  Pages.title();
   if (!Settings.get('anthropicKey') || !Settings.get('falKey')) setTimeout(() => UI.toast('Add your Anthropic and fal.ai keys in Settings to switch on the AI'), 900);
 })();

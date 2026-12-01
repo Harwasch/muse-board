@@ -393,7 +393,17 @@ const Vision = {
     }
     this.seenT = now;
     // pinch with hysteresis per hand index
-    hands.forEach((h, i) => { const was = this.pinchWas?.[i]; h.pinch = was ? h.pinchD < .55 : h.pinchD < .32; });
+    // pinch: closes at .32; lets go as soon as the fingers clearly start to open (rising .1 above the
+    // tightest point of this pinch) or pass .42, so release follows the hand instead of lagging
+    this.pinchMin ||= [];
+    hands.forEach((h, i) => {
+      const was = this.pinchWas?.[i], mn = was ? Math.min(this.pinchMin[i] ?? h.pinchD, h.pinchD) : h.pinchD;
+      this.pinchRel ||= [];
+      const letGo = was && (h.pinchD >= .42 || h.pinchD - mn >= .1);
+      this.pinchRel[i] = letGo ? (this.pinchRel[i] || 0) + 1 : 0;
+      h.pinch = was ? this.pinchRel[i] < 2 : h.pinchD < .32; // two frames in a row, so one noisy frame doesn't drop a drag
+      this.pinchMin[i] = h.pinch ? mn : undefined;
+    });
     this.pinchWas = hands.map(h => h.pinch);
     if (g) this.drawHands(g, hands.map(h => h.L), v, hands);
     // two-hand zoom
@@ -419,7 +429,7 @@ const Vision = {
     if (s) st = s.mode === 'wait' ? { active: 'pinch', mode: 'pinch', prog: clamp((now - s.t0) / 650, 0, 1), hint: 'hold' }
       : { active: s.mode === 'talk' ? 'hold' : 'pinch', mode: s.mode, label: { drag: 'Grab', pan: 'Pan', talk: 'Talk' }[s.mode] };
     else if (pose) st = pose;
-    else st = { active: 'point', mode: 'point', near: h.pinchD < .55 ? 1 - (h.pinchD - .32) / .23 : 0 };
+    else st = { active: 'point', mode: 'point', near: h.pinchD < .5 ? 1 - (h.pinchD - .32) / .18 : 0 };
     Guide.set({ seen: true, n: hands.length, cur: sp, ...st });
   },
   pinchMove(sp, wp, now) {

@@ -40,6 +40,31 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc)}
 #topl{left:max(12px,env(safe-area-inset-left,0px));top:max(12px,env(safe-area-inset-top,0px));display:flex;gap:2px;padding:5px;align-items:center}
 #bname{background:none;border:0;padding:6px 8px;width:150px;font-weight:600}
 #bname:focus{background:var(--panel2)}
+#pages{left:max(12px,env(safe-area-inset-left,0px));top:calc(max(12px,env(safe-area-inset-top,0px)) + 56px);width:240px;max-height:calc(100vh - 150px);display:flex;flex-direction:column;padding:6px;z-index:19}
+#ptree{overflow:auto;min-height:0;flex:1}
+#pages .pr{display:flex;align-items:center;gap:2px;height:32px;border-radius:8px;cursor:pointer;color:var(--mut);font-size:13.5px;position:relative}
+#pages .pr:hover{background:var(--panel2);color:var(--ink)}
+#pages .pr.on{background:var(--panel2);color:var(--ink);font-weight:600}
+#pages .pn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 2px}
+#pages .pin{flex:1;min-width:0;background:var(--bg);border:1px solid var(--acc);border-radius:6px;padding:3px 6px;font:inherit;color:var(--ink)}
+#pages .pc{width:20px;height:24px;display:grid;place-items:center;color:var(--mut);flex:none;border-radius:5px}
+#pages .pc:hover{background:var(--line)}
+#pages .pc svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .12s}
+#pages .pc.open svg{transform:rotate(90deg)}
+#pages .pa{width:26px;height:26px;opacity:0}
+#pages .pa svg{width:15px;height:15px}
+#pages .pr:hover .pa,#pages .pr.on .pa{opacity:1}
+#pages .pr.dzb{box-shadow:inset 0 2px 0 var(--acc)}
+#pages .pr.dza{box-shadow:inset 0 -2px 0 var(--acc)}
+#pages .pr.dzi{background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--ink)}
+.pnew{display:flex;align-items:center;gap:8px;height:34px;padding:0 8px;border-radius:8px;color:var(--mut);font-size:13.5px;margin-top:4px;border-top:1px solid var(--line);border-radius:0 0 8px 8px}
+.pnew:hover{color:var(--ink);background:var(--panel2)}
+.pnew svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}
+#crumbs{display:flex;align-items:center;min-width:0;overflow:hidden}
+#crumbs .crumb{padding:6px 4px;border-radius:6px;color:var(--mut);font-size:13.5px;white-space:nowrap;max-width:110px;overflow:hidden;text-overflow:ellipsis}
+#crumbs .crumb:hover{color:var(--ink);background:var(--panel2)}
+#crumbs .csep{color:var(--mut);opacity:.6;padding:0 1px}
+@media(max-width:600px){#crumbs{display:none}#pages{width:min(240px,calc(100vw - 24px))}}
 #topr{right:max(12px,env(safe-area-inset-right,0px));top:max(12px,env(safe-area-inset-top,0px));display:flex;gap:2px;padding:5px;align-items:center}
 #zoomc{right:max(12px,env(safe-area-inset-right,0px));bottom:max(14px,env(safe-area-inset-bottom,0px));display:flex;gap:2px;padding:5px;align-items:center}
 #zlabel{min-width:52px;text-align:center;font-variant-numeric:tabular-nums;font-size:13px;height:36px;border-radius:9px}
@@ -115,6 +140,10 @@ input[type=range]{padding:0;border:0;background:none;width:100%;accent-color:var
 #lab .ld[hidden]{display:none}
 #labpanel{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);padding:12px 14px;min-width:300px}
 #labpanel[hidden]{display:none}
+#labpanel .rk{display:flex;gap:14px;font-size:12px;color:var(--mut);margin-bottom:6px}#labpanel .rk i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+#labpanel .rt{width:100%;border-collapse:collapse;font-size:13px}#labpanel .rt td{padding:3px 6px 3px 0;white-space:nowrap}#labpanel .rt td:first-child{color:var(--mut);width:80px}
+#labpanel .rb{display:inline-block;width:110px;height:8px;border-radius:4px;background:var(--panel2);vertical-align:middle;margin-right:6px;overflow:hidden}#labpanel .rb i{display:block;height:100%;border-radius:4px}
+#labpanel .rt b{font-weight:500;font-variant-numeric:tabular-nums}
 #labpanel .lh{display:flex;justify-content:space-between;gap:16px;font-weight:600;margin-bottom:8px}
 #labpanel .lh span{font-weight:400;color:var(--mut);font-size:12px}
 #labpanel table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
@@ -214,6 +243,7 @@ body.ttopen #tools,body.ttopen #draftbar{display:none}
 <div id="histc" class="panel"></div>
 <div id="zoomc" class="panel"></div>
 <div id="style" class="panel" hidden></div>
+<div id="pages" class="panel" hidden></div>
 <div id="menu" class="panel" hidden></div>
 <div id="ctx" class="panel" hidden></div>
 <div id="status" class="panel" hidden><span class="dot pulse"></span><span id="stxt"></span></div>

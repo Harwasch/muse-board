@@ -171,11 +171,11 @@ const Save = {
       const doc = D.toJSON(); doc.assets = {};
       const used = new Set(D.shapes.map(s => s.asset).filter(Boolean));
       used.forEach(a => { const v = D.assets.get(a); if (v) doc.assets[a] = v.src; });
-      await this.put('doc', doc);
+      await this.put(Pages.key(), doc);
     } catch (e) { console.warn('save failed', e); }
   },
   async load() {
-    const doc = await this.getK('doc');
+    const doc = await this.getK(Pages.key());
     if (doc && doc.shapes) { loadDoc(doc); return true; }
     return false;
   }

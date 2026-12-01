@@ -138,10 +138,20 @@ const Iris = {
   // landmarks with both iris centres replaced by the edge fit (where it succeeds)
   apply(r, src, W, H) {
     const L = r.faceLandmarks?.[0]; if (!L || L.length < 478) return r;
-    const L2 = L.slice(); let ok = 0;
+    // The fit is applied as a smoothed correction to MediaPipe's centre: a fit that disagrees sharply with
+    // the running correction is ignored (unless it repeats 3 frames), and a failed fit fades the correction
+    // out, so a bad frame can no longer throw the dot across the screen.
+    const L2 = L.slice(); let ok = 0; const O = this.off ||= {};
     for (const [c, ring] of [[468, [469, 470, 471, 472]], [473, [474, 475, 476, 477]]]) {
       const cx = L[c].x * W, cy = L[c].y * H, rad = ring.reduce((a, i) => a + Math.hypot(L[i].x * W - cx, L[i].y * H - cy), 0) / 4;
-      const f = this.refine(src, cx, cy, rad); if (f) { L2[c] = { ...L[c], x: f.x / W, y: f.y / H }; ok++; }
+      const f = this.refine(src, cx, cy, rad), o = O[c] ||= { x: 0, y: 0, bad: 0, n: 0 };
+      const good = f && f.n >= 14 && Math.hypot(f.x - cx, f.y - cy) < .4 * rad;
+      if (good) {
+        const dx = (f.x - cx) / rad, dy = (f.y - cy) / rad, jump = o.n > 3 && Math.hypot(dx - o.x, dy - o.y) > .25;
+        if (jump && ++o.bad < 3) { o.x *= .97; o.y *= .97; }
+        else { const k = jump ? 1 : .35; o.x = lerp(o.x, dx, k); o.y = lerp(o.y, dy, k); o.bad = 0; o.n++; ok++; }
+      } else { o.x *= .9; o.y *= .9; o.bad = 0; }
+      L2[c] = { ...L[c], x: (cx + o.x * rad) / W, y: (cy + o.y * rad) / H };
     }
     this.okRate = lerp(this.okRate ?? 1, ok / 2, .05);
     return { ...r, faceLandmarks: [L2] };
@@ -153,7 +163,7 @@ const Iris = {
 const LAB_VARIANTS = [['A', '640 wide', '#8a8d96'], ['B', '720p', '#7aa2ff'], ['C', '720p + iris fit', '#e07a55']];
 const Lab = {
   on: false,
-  async open() {
+  async open(mode = 'compare') {
     if (this.on) return; this.on = true;
     if (Vision.gaze || Vision.hands) { Vision.gaze = Vision.hands = false; Vision.stop(); Vision.btns(); }
     const el = $('#lab'); el.hidden = false; this.panel('Starting camera');
@@ -169,7 +179,7 @@ const Lab = {
     const W = this.v.videoWidth, H = this.v.videoHeight, sw = Math.min(640, W), sh = Math.round(sw * H / W);
     this.small = Object.assign(document.createElement('canvas'), { width: sw, height: sh });
     this.res = { W, H, sw, sh }; this.frames = 0; this.t0 = performance.now(); this.lastT = -1; this.models = null; this.stats = null;
-    this.loop(); await this.run();
+    this.loop(); await (mode === 'record' ? this.record() : this.run());
   },
   loop() {
     if (!this.on) return; this.raf = requestAnimationFrame(() => this.loop());
@@ -177,8 +187,10 @@ const Lab = {
     const now = performance.now(), { W, H, sw, sh } = this.res;
     this.small.getContext('2d').drawImage(v, 0, 0, sw, sh);
     let rA, rB; try { rA = this.lmA.detectForVideo(this.small, now); rB = this.lmB.detectForVideo(v, now); } catch (e) { return; }
-    const F = [Vision.features(rA, { videoWidth: sw, videoHeight: sh }), Vision.features(rB, v), Vision.features(Iris.apply(rB, v, W, H), v)];
+    const rC = Iris.apply(rB, v, W, H); this.rC = rC;
+    const F = [Vision.features(rA, { videoWidth: sw, videoHeight: sh }), Vision.features(rB, v), Vision.features(rC, v)];
     this.frames++;
+    if (this.rec) this.recFrame(rB, F[1], now);
     if (this.collect) F.forEach((f, i) => { if (f && !f.blink) this.collect[i].push({ F: f, y: this.target }); });
     if (this.models && !this.collect) this.live(F);
   },
@@ -239,12 +251,108 @@ const Lab = {
     const bestI = S.reduce((b, s, i) => s && (b < 0 || s.acc < S[b].acc) ? i : b, -1);
     p.innerHTML = `<div class="lh">Tracking lab<span>${this.res.W}×${this.res.H} · ${Math.round(this.fps || 0)} fps · iris fit ${Math.round((Iris.okRate ?? 0) * 100)}%</span></div>
       <table><tr><th></th><th>Accuracy</th><th>Jitter</th></tr>${LAB_VARIANTS.map(([k, name, col], i) => `<tr${i === bestI ? ' class="best"' : ''}><td><i style="background:${col}"></i>${name}</td><td>${fmt(S[i]?.acc)} px</td><td>${fmt(S[i]?.jit)} px</td></tr>`).join('')}</table>
-      <div class="lb"><button class="btn" id="labagain">Run again</button>${bestI === 2 ? '<button class="btn pri" id="labuse">Use iris fit</button>' : ''}<button class="btn" id="labclose">Close</button></div>`;
-    $('#labagain').onclick = () => this.run(); $('#labclose').onclick = () => this.close();
+      <div class="lb"><button class="btn" id="labagain">Run again</button><button class="btn" id="labrec">Record for tuning</button>${bestI === 2 ? '<button class="btn pri" id="labuse">Use iris fit</button>' : ''}<button class="btn" id="labclose">Close</button></div>`;
+    $('#labagain').onclick = () => this.run(); $('#labclose').onclick = () => this.close(); $('#labrec').onclick = () => this.record();
     const u = $('#labuse'); if (u) u.onclick = () => { Vision.setHQ(true, this.models[2]); this.close(); UI.toast('Iris fit on, calibrated'); };
   },
+  // ---- recording for tuning: ~90 s of face points, head pose and small eye crops while you look at
+  // known dots under deliberate head moves; saved as a file so models can be compared on real data ----
+  async record() {
+    this.models = null; this.filt = []; $('#labpanel').hidden = true; $$('#lab .ld').forEach(d => d.hidden = true);
+    const R0 = this.rec = { t0: performance.now(), frames: [], S: [], n: 0, ph: 'intro', tag: '', dot: null, hold: false };
+    const el = $('#lab'), msg = $('#labmsg'), dot = document.createElement('div'); dot.className = 'pt'; el.appendChild(dot); dot.hidden = true;
+    const say = async (t, ms = 1600) => { msg.className = 'msg'; msg.textContent = t; dot.hidden = true; await sleep(ms); msg.textContent = ''; dot.hidden = false; };
+    const at = (fx, fy) => { R0.dot = [fx, fy]; dot.style.left = fx * innerWidth + 'px'; dot.style.top = fy * innerHeight + 'px'; };
+    const hold = async (pts, ph, tag, settle, ms) => {
+      for (const [fx, fy] of pts) {
+        if (!this.on) return; at(fx, fy); R0.hold = false; R0.ph = ph; R0.tag = tag;
+        dot.style.transform = 'scale(1.6)'; await sleep(settle); dot.style.transform = 'scale(.6)';
+        R0.hold = true; await sleep(ms); R0.hold = false;
+      }
+    };
+    try {
+      await say('Recording for tuning, about 90 seconds. Keep your head still and look at each dot');
+      const grid = []; for (const fy of [.08, .5, .92]) for (const fx of [.06, .5, .94]) grid.push([fx, fy]); grid.push([.28, .29], [.72, .29], [.28, .71], [.72, .71]);
+      await hold(grid, 'still', 'still', 600, 900); if (!this.on) return;
+      await say('Follow the moving dot with your eyes', 1300); if (!this.on) return;
+      R0.ph = 'pursuit'; R0.tag = 'pursuit'; dot.style.transform = 'scale(.75)'; dot.style.transition = 'none';
+      const t0 = performance.now(), pos = s => [.5 + .43 * Math.sin(2 * Math.PI * s / 5 - Math.PI / 2) * Math.min(1, s / .8), .5 + .41 * Math.sin(2 * Math.PI * s / 3.4)];
+      await new Promise(res => { const step = () => { const s = (performance.now() - t0) / 1000; if (!this.on || s > 8) return res(); at(...pos(s)); requestAnimationFrame(step); }; step(); });
+      dot.style.transition = ''; R0.dot = null; if (!this.on) return;
+      const POSES = [['in', 'Lean in close'], ['back', 'Lean back'], ['left', 'Turn your head left'], ['right', 'Turn your head right'], ['updown', 'Tilt your head up and down'], ['slide', 'Slide your head side to side']];
+      for (const [tag, t] of POSES) {
+        await say(t + ', eyes on the dot', 1400); if (!this.on) return;
+        msg.className = 'msg top'; msg.textContent = t;
+        await hold([[.3, .35], [.7, .65]], 'pose', tag, 600, 2400); msg.textContent = ''; if (!this.on) return;
+      }
+      await say('Last: move your head naturally and look at each dot', 1500); if (!this.on) return;
+      const free = []; for (const fy of [.2, .5, .8]) for (const fx of [.18, .5, .82]) free.push([fx, fy]);
+      await hold(free.sort(() => Math.random() - .5), 'free', 'free', 600, 1100);
+    } finally { dot.remove(); msg.className = 'msg'; msg.textContent = ''; this.rec = null; }
+    if (!this.on) return;
+    this.recDone = R0; this.panel('Checking the recording'); await sleep(30);
+    this.recAnalyze(R0); this.recPanel();
+  },
+  REC_IDX: [1, 2, 4, 6, 8, 9, 10, 152, 168, 234, 454, 127, 356, 61, 291, 199, 33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246, 263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477],
+  recFrame(r, F, now) {
+    const R0 = this.rec, L = r.faceLandmarks?.[0], M = r.facialTransformationMatrixes?.[0]?.data, q = v => +v.toFixed(5);
+    const fr = { t: Math.round(now - R0.t0), ph: R0.ph, tag: R0.tag, hold: R0.hold ? 1 : 0 };
+    if (R0.dot) fr.dot = R0.dot.map(v => +v.toFixed(4));
+    if (L && L.length >= 478) {
+      fr.L = this.REC_IDX.flatMap(i => [q(L[i].x), q(L[i].y), q(L[i].z)]);
+      const Lc = this.rC?.faceLandmarks?.[0]; if (Lc) fr.ic = [468, 473].flatMap(i => [q(Lc[i].x), q(Lc[i].y)]);
+      if (R0.n % 2 === 0) fr.crop = [this.crop(L, 33, 133), this.crop(L, 362, 263)];
+    }
+    if (M) fr.M = Array.from(M, q);
+    const bs = {}; (r.faceBlendshapes?.[0]?.categories || []).forEach(c => { if (/^eye/.test(c.categoryName)) bs[c.categoryName] = +c.score.toFixed(3); }); fr.bs = bs;
+    R0.frames.push(fr); R0.n++;
+    if (F && !F.blink && R0.hold && R0.dot) R0.S.push({ F, y: R0.dot, ph: R0.ph, tag: R0.tag });
+  },
+  crop(L, a, b) { // 60×36 grayscale, eye corners level, 1.6× the corner distance wide; base64
+    const { W, H } = this.res, ax = L[a].x * W, ay = L[a].y * H, bx = L[b].x * W, by = L[b].y * H;
+    const cw = 60, ch = 36, d = Math.hypot(bx - ax, by - ay) || 1, sc = cw / (1.6 * d);
+    const c = this.cropCv ||= Object.assign(document.createElement('canvas'), { width: cw, height: ch }), g = c.getContext('2d', { willReadFrequently: true });
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch); g.translate(cw / 2, ch / 2); g.scale(sc, sc); g.rotate(-Math.atan2(by - ay, bx - ax)); g.translate(-(ax + bx) / 2, -(ay + by) / 2);
+    g.drawImage(this.v, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
+    const px = g.getImageData(0, 0, cw, ch).data; let bin = '';
+    for (let i = 0; i < cw * ch; i++) bin += String.fromCharCode(Math.round(px[i * 4] * .299 + px[i * 4 + 1] * .587 + px[i * 4 + 2] * .114));
+    return btoa(bin);
+  },
+  recAnalyze(R0) {
+    const errs = (m, S) => {
+      if (!m) return NaN; const by = new Map();
+      S.forEach(s => { const p = Vision.ray(s.F, m.q); if (!p) return; const f = Vision.toFrac(m.A, p), k = s.tag + s.y.join(), g = by.get(k) || { y: s.y, x: 0, z: 0, n: 0 }; g.x += f[0]; g.z += f[1]; g.n++; by.set(k, g); });
+      const e = [...by.values()].filter(g => g.n >= 4).map(g => Math.hypot((g.x / g.n - g.y[0]) * innerWidth, (g.z / g.n - g.y[1]) * innerHeight)).sort((a, b) => a - b);
+      return e.length ? e[e.length >> 1] : NaN;
+    };
+    const S = R0.S, still = S.filter(s => s.ph === 'still'), notFree = S.filter(s => s.ph !== 'free');
+    const m1 = Vision.fit(still, innerWidth, innerHeight), m2 = Vision.fit(notFree, innerWidth, innerHeight);
+    const TAGS = [['still', 'Still'], ['in', 'Lean in'], ['back', 'Lean back'], ['left', 'Turn left'], ['right', 'Turn right'], ['updown', 'Tilt'], ['slide', 'Slide'], ['free', 'Free move']];
+    this.recRows = TAGS.map(([t, name]) => ({ name, a: errs(m1, S.filter(s => s.tag === t)), b: errs(m2, S.filter(s => s.tag === t)) }));
+  },
+  recPanel() {
+    const p = $('#labpanel'), R0 = this.recDone, rows = this.recRows || [], fmt = x => isFinite(x) ? Math.round(x) : '–';
+    const mx = Math.max(150, ...rows.flatMap(r => [r.a, r.b]).filter(isFinite));
+    const bar = (v, c) => `<span class="rb"><i style="width:${isFinite(v) ? Math.min(100, v / mx * 100) : 0}%;background:${c}"></i></span><b>${fmt(v)}</b>`;
+    p.hidden = false;
+    p.innerHTML = `<div class="lh">Recording<span>${Math.round((R0.frames.at(-1)?.t || 0) / 1000)} s · ${R0.frames.length} frames</span></div>
+      <div class="rk"><span><i style="background:#8a8d96"></i>Calibrated still</span><span><i style="background:#7aa2ff"></i>Calibrated with head moves</span></div>
+      <table class="rt">${rows.map(r => `<tr><td>${esc(r.name)}</td><td>${bar(r.a, '#8a8d96')}</td><td>${bar(r.b, '#7aa2ff')}</td></tr>`).join('')}</table>
+      <div class="lb"><button class="btn pri" id="labsave">Save recording</button><button class="btn" id="labclose">Close</button></div>`;
+    $('#labsave').onclick = () => this.recSave(); $('#labclose').onclick = () => this.close();
+  },
+  async recSave() {
+    const R0 = this.recDone; if (!R0) return;
+    const doc = { kind: 'muse-gaze-recording', v: 1, at: new Date().toISOString(), screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, video: { W: this.res.W, H: this.res.H }, fov: Vision.FOV,
+      idx: this.REC_IDX, crop: { w: 60, h: 36, widthOverCorners: 1.6, eyes: [[33, 133], [362, 263]], every: 2 }, summary: this.recRows, frames: R0.frames };
+    let blob = new Blob([JSON.stringify(doc)], { type: 'application/json' }), ext = 'json';
+    if (typeof CompressionStream !== 'undefined') { try { blob = await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(); ext = 'json.gz'; } catch {} }
+    const d = new Date(), z = n => String(n).padStart(2, '0'), u = URL.createObjectURL(blob);
+    Exporter.download(u, `muse-gaze-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.${ext}`); setTimeout(() => URL.revokeObjectURL(u), 8000);
+    UI.toast(`Saved (${(blob.size / 1e6).toFixed(1)} MB). Send it to Claude in your chat.`);
+  },
   close() {
-    this.on = false; this.collect = null; cancelAnimationFrame(this.raf);
+    this.on = false; this.collect = null; this.rec = null; cancelAnimationFrame(this.raf);
     this.stream?.getTracks().forEach(t => t.stop()); this.stream = null; if (this.v) this.v.srcObject = null;
     try { this.lmA?.close(); this.lmB?.close(); } catch {} this.lmA = this.lmB = null;
     $('#lab').hidden = true; $('#labpanel').hidden = true; $$('#lab .ld').forEach(d => d.hidden = true); $('#lab .pt')?.remove();

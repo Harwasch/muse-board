@@ -645,7 +645,7 @@ const Clip = {
   }
 };
 async function addFile(f, at) {
-  if (/\.(json|muse)$/i.test(f.name)) { try { const d = JSON.parse(await f.text()); if (d.shapes) { loadDoc(d); zoomFit(); UI.toast('Board loaded'); } } catch { UI.toast('Could not read that file', true); } return; }
+  if (/\.(json|muse)$/i.test(f.name)) { try { const d = JSON.parse(await f.text()); if (d.shapes || d.pages) await Pages.importDoc(d); } catch { UI.toast('Could not read that file', true); } return; }
   if (f.type.startsWith('image/')) { const src = await blobToDataURL(f); return placeImage(src, at); }
   if (f.type.startsWith('video/')) { const src = await blobToDataURL(f); const id = Assets.put(null, src); const s = D.add({ type: 'video', x: at.x - 240, y: at.y - 135, w: 480, h: 270, asset: id }); Embeds.sync(); D.select([s.id]); H.commit(); }
 }

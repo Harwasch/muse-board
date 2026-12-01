@@ -28,7 +28,7 @@ const Settings = {
       <div class="fld"><label>Voice</label><select data-k="voice"><option value="">Default</option>${voices.map(v => `<option ${g('voice') === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
       <div class="fld"><label>Wake word for always-on mic</label><input data-k="wake" placeholder="none" value="${esc(g('wake'))}"></div>
       <h3>Canvas</h3>${tg('wheelZoom', 'Mouse wheel zooms')}${tg('snapGrid', 'Snap to grid')}
-      <h3>Camera</h3><div class="row"><button class="btn" id="srecal">Calibrate eyes</button><button class="btn" id="stouch">Quick touch-up</button><button class="btn" id="slab">Tracking lab</button></div>
+      <h3>Camera</h3><div class="row"><button class="btn" id="srecal">Calibrate eyes</button><button class="btn" id="stouch">Quick touch-up</button><button class="btn" id="slab">Tracking lab</button><button class="btn" id="srec">Record gaze</button></div>
       <details><summary class="chip" style="cursor:pointer;display:inline-block">fal.ai models</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
       ${Object.keys(FAL_DEFAULTS).map(k => `<div class="fld"><label>${names[k]}</label><input data-f="${k}" value="${esc(fal[k])}" spellcheck="false"></div>`).join('')}</div></details>
       <div class="btns"><button class="btn" id="scancel">Cancel</button><button class="btn pri" id="ssave">Save</button></div>`, c => {
@@ -36,6 +36,7 @@ const Settings = {
       $('#srecal', c).onclick = () => { this.closeSave(c); Vision.calibrate(); };
       $('#stouch', c).onclick = () => { this.closeSave(c); Vision.touchUp(); };
       $('#slab', c).onclick = () => { this.closeSave(c); Lab.open(); };
+      $('#srec', c).onclick = () => { this.closeSave(c); Lab.open('record'); };
       $('#scancel', c).onclick = () => UI.closeModal();
       $('#ssave', c).onclick = () => { this.closeSave(c); UI.toast('Saved'); };
       if (focus) c.querySelector(`[data-k="${focus}"]`)?.focus();
@@ -79,9 +80,8 @@ const Exporter = {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(r.w)}" height="${Math.round(r.h)}" viewBox="0 0 ${Math.round(r.w)} ${Math.round(r.h)}"><image width="100%" height="100%" href="${c.toDataURL('image/png')}"/></svg>`;
     const u = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); this.download(u, this.fname('svg')); setTimeout(() => URL.revokeObjectURL(u), 4000);
   },
-  json() {
-    const doc = D.toJSON(); doc.assets = {};
-    D.shapes.forEach(s => { if (s.asset && D.assets.get(s.asset)) doc.assets[s.asset] = D.assets.get(s.asset).src; });
+  async json() {
+    const doc = await Pages.exportDoc();
     const u = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' })); this.download(u, this.fname('muse')); setTimeout(() => URL.revokeObjectURL(u), 4000);
   }
 };
@@ -134,7 +134,7 @@ const Claude = {
 };
 
 // ===== board ↔ Claude: context, tools, action executor =====
-const AI_SYSTEM = `You are the AI inside Muse Board, an infinite-canvas whiteboard. The user talks or types to you and you change the board directly by calling edit_canvas.
+let AI_SYSTEM = `You are the AI inside Muse Board, an infinite-canvas whiteboard. The user talks or types to you and you change the board directly by calling edit_canvas.
 
 Coordinates: world units, x grows right, y grows DOWN. Every shape has x,y (top-left), w,h. Typical sizes: sticky 200x200; geo box 160x110; text font sizes s=16 m=24 l=36 xl=56 px; frame 640x420. Leave ~40 units of space between things. Keep layouts tidy: align to a grid, consistent spacing, no overlaps unless intended.
 

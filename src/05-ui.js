@@ -56,12 +56,15 @@ const UI = {
     // file input & drops
     $('#filein').onchange = async e => { const at = R.toWorld({ x: R.W / 2, y: R.H / 2 }); for (const f of e.target.files) await addFile(f, at); e.target.value = ''; };
     let dragN = 0;
-    addEventListener('dragenter', e => { e.preventDefault(); dragN++; $('#drop').hidden = false; });
-    addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('#drop').hidden = true; } });
+    const pageDrag = e => e.dataTransfer?.types?.includes('application/x-muse-page');
+    addEventListener('dragenter', e => { e.preventDefault(); if (pageDrag(e)) return; dragN++; $('#drop').hidden = false; });
+    addEventListener('dragleave', e => { if (pageDrag(e)) return; if (--dragN <= 0) { dragN = 0; $('#drop').hidden = true; } });
     addEventListener('dragover', e => e.preventDefault());
     addEventListener('drop', async e => {
       e.preventDefault(); dragN = 0; $('#drop').hidden = true;
       const at = R.toWorld(Tools.pt(e));
+      const pg = e.dataTransfer.getData('application/x-muse-page');
+      if (pg) { if (!e.target.closest?.('#pages')) Pages.link(pg, at); return; }
       const src = e.dataTransfer.getData('application/x-muse-img');
       if (src) { const meta = JSON.parse(src); await Search.place(meta, at); return; }
       const files = [...e.dataTransfer.files]; for (const f of files) await addFile(f, at);
@@ -113,9 +116,10 @@ const UI = {
     const m = $('#menu');
     if (!m.hidden) { m.hidden = true; return; }
     const items = [
-      ['upload', 'Open board file…', () => $('#filein').click(), ''], ['download', 'Save board file', () => Exporter.json(), ''],
+      ['upload', 'Open board file…', () => $('#filein').click(), ''], ['download', 'Save all pages to a file', () => Exporter.json(), ''],
       ['image', 'Export PNG', () => Exporter.png(), 'Ctrl+E'], ['copy', 'Copy as image', () => Exporter.copy(), ''], ['image', 'Export SVG', () => Exporter.svg(), ''], 'div',
-      ['plus', 'New board', () => this.confirm('Clear this board?', 'Clear', () => { D.shapes = []; D.index(); D.sel.clear(); Embeds.sync(); H.commit(); D.changed([]); }), ''],
+      ['plus', 'New page', () => Pages.add({ parent: null }), ''], ['pages', Pages.show ? 'Hide pages' : 'Show pages', () => Pages.toggle(), ''],
+      ['trash', 'Clear this page', () => this.confirm('Clear everything on this page?', 'Clear', () => { D.shapes = []; D.index(); D.sel.clear(); Embeds.sync(); H.commit(); D.changed([]); }), ''],
       ['grid', R.grid ? 'Hide grid' : 'Show grid', () => { R.grid = !R.grid; LS.set('grid', R.grid); R.dirty(); }, 'G'],
       ['sun', 'Theme: ' + LS.get('theme', 'dark'), () => { const o = ['dark', 'light', 'system']; LS.set('theme', o[(o.indexOf(LS.get('theme', 'dark')) + 1) % 3]); themeInit(); }, ''], 'div',
       ['spark', 'Ask Claude…', () => AI.openBar(), 'Ctrl+K'], ['gear', 'Settings & keys', () => Settings.open(), ''], ['type', 'Shortcuts', () => Help.open(), '?'],
