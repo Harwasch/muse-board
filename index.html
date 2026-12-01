@@ -97,7 +97,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc)}
 .ideas .chip.on{border-color:var(--ai);color:var(--ink)}
 .shimmer{animation:shim 1.2s ease-in-out infinite}
 @keyframes shim{50%{opacity:.45}}
-.msq{display:flex;gap:8px;align-items:center;margin:4px 0 10px}.msq input{flex:1;min-width:0}.msq .seg{flex:0 0 auto}.msq .seg button{flex:0 0 auto;padding:0 10px}
+#mssrc[hidden]{display:none}.msq{display:flex;gap:8px;align-items:center;margin:4px 0 10px}.msq input{flex:1;min-width:0}.msq .seg{flex:0 0 auto}.msq .seg button{flex:0 0 auto;padding:0 10px}
 .mslist{max-height:min(56vh,520px);overflow:auto;display:flex;flex-direction:column;gap:2px;margin:0 -6px}
 .msr{display:flex;gap:10px;align-items:center;padding:6px;border-radius:10px;text-align:left;width:100%;color:var(--ink)}
 .msr:hover{background:var(--panel2)}.msr.on{background:var(--panel2);box-shadow:inset 0 0 0 1px var(--acc)}
@@ -3140,9 +3140,9 @@ const ModelSearch = {
   seq: 0,
   open(task, done) {
     const name = (FAL_TASKS.find(t => t[0] === task) || [task, task])[1];
-    let src = LS.get('msSrc', 'both');
+    const rep = !!Rep.base(); let src = rep ? LS.get('msSrc', 'both') : 'fal'; // Replicate shows only once a relay is set
     UI.modal(`<h2>${esc(name)}</h2>
-      <div class="msq"><input id="msq" autocomplete="off" placeholder="Search models"><div class="seg" id="mssrc">${[['fal', 'fal'], ['rep', 'Replicate'], ['both', 'Both']].map(([k, t]) => `<button data-s="${k}" class="${src === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      <div class="msq"><input id="msq" autocomplete="off" placeholder="Search models"><div class="seg" id="mssrc" ${rep ? '' : 'hidden'}>${[['fal', 'fal'], ['rep', 'Replicate'], ['both', 'Both']].map(([k, t]) => `<button data-s="${k}" class="${src === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
       <div id="msl" class="mslist"></div>
       <div class="btns"><button class="btn" id="msback">Back</button></div>`, c => {
       const q = $('#msq', c), go = () => this.find(task, q.value.trim(), src, $('#msl', c), done);

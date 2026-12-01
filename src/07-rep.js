@@ -125,9 +125,9 @@ const ModelSearch = {
   seq: 0,
   open(task, done) {
     const name = (FAL_TASKS.find(t => t[0] === task) || [task, task])[1];
-    let src = LS.get('msSrc', 'both');
+    const rep = !!Rep.base(); let src = rep ? LS.get('msSrc', 'both') : 'fal'; // Replicate shows only once a relay is set
     UI.modal(`<h2>${esc(name)}</h2>
-      <div class="msq"><input id="msq" autocomplete="off" placeholder="Search models"><div class="seg" id="mssrc">${[['fal', 'fal'], ['rep', 'Replicate'], ['both', 'Both']].map(([k, t]) => `<button data-s="${k}" class="${src === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      <div class="msq"><input id="msq" autocomplete="off" placeholder="Search models"><div class="seg" id="mssrc" ${rep ? '' : 'hidden'}>${[['fal', 'fal'], ['rep', 'Replicate'], ['both', 'Both']].map(([k, t]) => `<button data-s="${k}" class="${src === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
       <div id="msl" class="mslist"></div>
       <div class="btns"><button class="btn" id="msback">Back</button></div>`, c => {
       const q = $('#msq', c), go = () => this.find(task, q.value.trim(), src, $('#msl', c), done);
