@@ -4,6 +4,12 @@ const FAL_DEFAULTS = {
   live: 'fal-ai/fast-lightning-sdxl/image-to-image', i2v: 'fal-ai/kling-video/v2.1/standard/image-to-video',
   t2v: 'fal-ai/kling-video/v3/pro/text-to-video', cut: 'fal-ai/birefnet/v2', up: 'fal-ai/clarity-upscaler', stt: 'fal-ai/wizper'
 };
+// three quality tiers for everything that runs on fal.ai; a pick in Models overrides the tier for that task
+const FAL_TIERS = {
+  fast: { gen: 'fal-ai/flux/schnell', edit: 'fal-ai/flux-pro/kontext', vary: 'fal-ai/flux/dev/redux', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
+  standard: { gen: 'fal-ai/nano-banana-2', edit: 'fal-ai/nano-banana-2/edit', vary: 'fal-ai/nano-banana-2/edit', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
+  best: { gen: 'openai/gpt-image-2', edit: 'openai/gpt-image-2/edit', vary: 'openai/gpt-image-2/edit', i2v: 'bytedance/seedance-2.0/image-to-video', t2v: 'fal-ai/kling-video/v3/pro/text-to-video' }
+};
 const SET_DEFAULTS = {
   anthropicKey: '', falKey: '', deepgramKey: '', model: 'claude-opus-5-5', effortVoice: 'low', effortTyped: 'medium',
   snapshot: true, tts: true, webSearch: true, wake: '', wheelZoom: false, snapGrid: false, lang: '', voice: '', fal: FAL_DEFAULTS
@@ -11,12 +17,20 @@ const SET_DEFAULTS = {
 const Settings = {
   get(k) { const v = LS.get(k, SET_DEFAULTS[k]); return k === 'fal' ? { ...FAL_DEFAULTS, ...(v || {}) } : v; },
   set(k, v) { LS.set(k, v); },
-  fal(k) { return this.get('fal')[k] || FAL_DEFAULTS[k]; },
+  tier() { const t = LS.get('tier', 'standard'); return FAL_TIERS[t] ? t : 'standard'; },
+  picks() {
+    if (!LS.get('falMigrated', false)) { // older builds kept model overrides in 'fal'
+      const old = LS.get('fal', {}) || {}, p = { ...(LS.get('falPick', {}) || {}) };
+      for (const k in old) if (old[k] && old[k] !== FAL_DEFAULTS[k]) p[k] = old[k];
+      LS.set('falPick', p); LS.set('falMigrated', true);
+    }
+    return LS.get('falPick', {}) || {};
+  },
+  fal(k, tier) { return (!tier && this.picks()[k]) || FAL_TIERS[tier || this.tier()][k] || FAL_DEFAULTS[k]; },
   open(focus) {
     const g = k => this.get(k), sel = (k, opts) => `<select data-k="${k}">${opts.map(([v, t]) => `<option value="${v}" ${g(k) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
     const tg = (k, t) => `<div class="tg"><span>${t}</span><span class="sw2 ${g(k) ? 'on' : ''}" data-t="${k}" role="switch"></span></div>`;
-    const fal = g('fal'), names = { gen: 'Generate', edit: 'Edit', fill: 'Fill / expand', vary: 'Variations', live: 'Live render', i2v: 'Image to video', t2v: 'Text to video', cut: 'Cut out', up: 'Upscale', stt: 'Speech to text' };
-    const voices = (speechSynthesis?.getVoices?.() || []).filter(v => /^en/i.test(v.lang) || v.lang === navigator.language);
+        const voices = (speechSynthesis?.getVoices?.() || []).filter(v => /^en/i.test(v.lang) || v.lang === navigator.language);
     UI.modal(`<h2>Settings</h2>
       <div class="fld"><label>Anthropic API key</label><input data-k="anthropicKey" type="password" autocomplete="off" placeholder="sk-ant-…" value="${esc(g('anthropicKey'))}"></div>
       <div class="fld"><label>fal.ai API key</label><input data-k="falKey" type="password" autocomplete="off" placeholder="key-id:secret" value="${esc(g('falKey'))}"></div>
@@ -29,12 +43,12 @@ const Settings = {
       <div class="fld"><label>Wake word for always-on mic</label><input data-k="wake" placeholder="none" value="${esc(g('wake'))}"></div>
       <h3>Canvas</h3>${tg('wheelZoom', 'Mouse wheel zooms')}${tg('snapGrid', 'Snap to grid')}
       <h3>Camera</h3><div class="row"><button class="btn" id="srecal">Calibrate eyes</button><button class="btn" id="stouch">Quick touch-up</button><button class="btn" id="slab">Tracking lab</button><button class="btn" id="srec">Record gaze</button></div>
-      <details><summary class="chip" style="cursor:pointer;display:inline-block">fal.ai models</summary><div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
-      ${Object.keys(FAL_DEFAULTS).map(k => `<div class="fld"><label>${names[k]}</label><input data-f="${k}" value="${esc(fal[k])}" spellcheck="false"></div>`).join('')}</div></details>
+      <h3>Images & video</h3><div class="row" style="gap:10px;align-items:center">${Tiers.seg('stier')}<button class="btn" id="smodels">Models</button></div>
       <div class="btns"><button class="btn" id="scancel">Cancel</button><button class="btn pri" id="ssave">Save</button></div>`, c => {
       c.querySelectorAll('[data-t]').forEach(el => el.onclick = () => el.classList.toggle('on'));
       $('#srecal', c).onclick = () => { this.closeSave(c); Vision.calibrate(); };
       $('#stouch', c).onclick = () => { this.closeSave(c); Vision.touchUp(); };
+      Tiers.bind(c); $('#smodels', c).onclick = () => { this.closeSave(c); Tiers.models(); };
       $('#slab', c).onclick = () => { this.closeSave(c); Lab.open(); };
       $('#srec', c).onclick = () => { this.closeSave(c); Lab.open('record'); };
       $('#scancel', c).onclick = () => UI.closeModal();
@@ -45,8 +59,7 @@ const Settings = {
   closeSave(c) {
     c.querySelectorAll('[data-k]').forEach(el => this.set(el.dataset.k, el.value.trim()));
     c.querySelectorAll('[data-t]').forEach(el => this.set(el.dataset.t, el.classList.contains('on')));
-    const f = {}; c.querySelectorAll('[data-f]').forEach(el => { if (el.value.trim() && el.value.trim() !== FAL_DEFAULTS[el.dataset.f]) f[el.dataset.f] = el.value.trim(); });
-    this.set('fal', f); UI.closeModal();
+    UI.closeModal();
   },
   need(k) {
     if (this.get(k)) return true;
@@ -142,7 +155,7 @@ Deixis: "here", "this", "that", "there" refer to the pointer (where the user hel
 Eye tracking (when "gaze" is present): gaze.x,y is the estimated look point (approximate, off by roughly 1-2 cm on screen); gaze.on is the item they are most likely looking at, with gaze.confidence 0-1; gaze.recent lists items they looked at in the last 20 s (newest first, "ago" seconds since, "seconds" of looking). Use it for "this"/"that"/"it" when nothing is pointed at, and for "that one", "the other one", "compare them", "these" (the items in gaze.recent). If confidence is low and the choice matters, pick the most plausible item and say which one you used. New content goes at or near the pointer, else in empty space in the current view.
 
 Shapes: geo (geo: rect|ellipse|diamond|triangle|hexagon|star, optional label text), text, sticky, frame (name; children whose parent is the frame move with it), arrow/line (from/to = shape ids or refs, or x1,y1,x2,y2; label text; bend), draw (freehand: points [[x,y],...] world coords; closed), image, video, applet.
-Style fields: color (ink grey red orange yellow green teal blue violet pink, or #hex), fill (none|semi|solid), size (s|m|l|xl: stroke width, or font size for text), font (hand|sans|serif|mono), dash (solid|dashed|dotted), align (start|middle|end), opacity 0-1, arrowStart/arrowEnd (none|arrow|triangle|dot|bar), sketch (true for hand-drawn look). Sticky colors use color too.
+Style fields: color (ink grey red orange yellow green teal blue violet pink, or #hex), fill (none|semi|solid|pattern), size (s|m|l|xl: stroke width, or font size for text), font (hand|sans|serif|mono), dash (solid|dashed|dotted), align (start|middle|end), opacity 0-1, arrowStart/arrowEnd (none|arrow|triangle|dot|bar), sketch (true for hand-drawn look). Sticky colors use color too.
 
 edit_canvas actions (each has "op"; give new shapes a "ref" so later actions can point at them):
 - create {type, ref, x,y,w,h | cx,cy, text, geo, name, from, to, x1,y1,x2,y2, points, closed, ...style}
@@ -237,7 +250,7 @@ const Act = {
   style(a, type) {
     const st = {};
     if (a.color) { if (type === 'sticky') st.sticky = STICKY[a.color] ? a.color : 'yellow'; else st.color = a.color; }
-    if (a.fill) st.fill = a.fill === 'semi' || a.fill === 'solid' ? a.fill : 'none';
+    if (a.fill) st.fill = ['semi', 'solid', 'pattern'].includes(a.fill) ? a.fill : 'none';
     if (a.size && FS[a.size]) { if (type === 'text') st.fs = a.size; else if (type === 'sticky' || type === 'geo') { st.sw = a.size; } else st.sw = a.size; }
     if (a.fontSize && FS[a.fontSize]) st.fs = a.fontSize;
     if (a.font && FONTS[a.font]) st.font = a.font;
@@ -365,7 +378,7 @@ const Act = {
       case 'remove_background': Media.cutout(one()); break;
       case 'upscale_image': Media.upscale(one()); break;
       case 'expand_image': Media.expandImage(one(), { side: a.side || 'all', prompt: a.prompt || '' }); break;
-      case 'animate_image': Media.animate(one(), a.prompt); break;
+      case 'animate_image': Media.animate(one(), a.prompt, { auto: true }); break;
       case 'video': { const b = this.box(a, 480, 270); Media.textVideo(String(a.prompt || ''), b); break; }
       case 'render_sketch': { const ids = this.ids(ctx, a); Media.renderSelection(ids.length ? ids : null, a.prompt); break; }
     }
@@ -374,7 +387,7 @@ const Act = {
 
 // ===== the assistant =====
 const AI = {
-  busy: 0, point: null, history: [], ctl: null, queue: Promise.resolve(), flashT: 0, flashIds: new Set(),
+  busy: 0, point: null, history: [], ctl: null, tools: {}, extraTools: [], queue: Promise.resolve(), flashT: 0, flashIds: new Set(),
   openBar(opts = {}) {
     this.point = opts.point || null;
     const bar = $('#aibar'); bar.hidden = false; const q = $('#aiq'); q.value = opts.text || ''; q.focus();
@@ -405,7 +418,7 @@ const AI = {
     const status = m => { if (!bg) UI.status(m); }, out = (t, d) => { if (!bg) this.out(t, d); };
     const point = opts.point || (Tools.wmouse && opts.voice ? Tools.wmouse : null);
     const gaze = opts.gaze || (bg ? null : Vision.gazeWorld?.());
-    const ctx = { refs: new Map(), created: [], errors: [], flash: new Set(), count: 0, select: null, zoom: null, draft: opts.draft || null };
+    const ctx = { refs: new Map(), created: [], errors: [], flash: new Set(), count: 0, select: null, zoom: null, draft: opts.draft || null, pending: [] };
     if (opts.draft) Drafts.open(opts.draft, opts.label);
     status('Claude is thinking'); out('');
     const content = [];
@@ -418,7 +431,7 @@ const AI = {
     const messages = [];
     if (!bg) this.history.slice(-6).forEach(h => { messages.push({ role: 'user', content: h.q }); messages.push({ role: 'assistant', content: h.a || 'Done.' }); });
     messages.push({ role: 'user', content });
-    const tools = [...AI_TOOLS]; if (TT.count()) tools.push(TT.TOOL);
+    const tools = [...AI_TOOLS, ...this.extraTools]; if (TT.count()) tools.push(TT.TOOL);
     const ms = opts.maxSearch ?? 3; if (ms && Settings.get('webSearch')) tools.push({ type: 'web_search_20260209', name: 'web_search', max_uses: ms });
     let say = '', streamed = '';
     try {
@@ -446,19 +459,21 @@ const AI = {
           text: (_, snap) => { streamed = snap; out(snap); }
         }, ctl.signal);
         messages.push({ role: 'assistant', content: msg.content });
+        if (ctx.pending.length) { status('Working'); await Promise.allSettled(ctx.pending.splice(0)); this.flash(ctx.flash); }
         if (msg.stop_reason === 'refusal') throw new Error('refusal');
         if (msg.stop_reason === 'pause_turn') continue;
         const uses = msg.content.filter(b => b.type === 'tool_use');
         if (msg.stop_reason !== 'tool_use' || !uses.length) { if (!say) say = msg.content.filter(b => b.type === 'text').map(b => b.text).join('').trim(); break; }
         if (msg.stop_reason === 'max_tokens') { ctx.errors.push('response was cut off'); break; }
         // only go another round when Claude needs results back
-        const needMore = uses.some(u => u.name === 'look' || u.name === 'board_history') || ctx.errors.length;
+        const needMore = uses.some(u => u.name !== 'edit_canvas') || ctx.errors.length;
         if (!needMore) break;
         const results = await Promise.all(uses.map(async u => {
           if (u.name === 'look') {
             const i = u.input || {}; const b = { x: +i.x || 0, y: +i.y || 0, w: Math.max(20, +i.w || 800), h: Math.max(20, +i.h || 600) };
             return { type: 'tool_result', tool_use_id: u.id, content: [imgBlock(viewSnapshot(b, 1024)), { type: 'text', text: JSON.stringify(D.shapes.filter(s => bHit(bounds(s), b)).map(shapeBrief)) }] };
           }
+          if (this.tools[u.name]) { try { return { type: 'tool_result', tool_use_id: u.id, content: await this.tools[u.name](u.input || {}) }; } catch (e) { return { type: 'tool_result', tool_use_id: u.id, content: String(e.message || e), is_error: true }; } }
           if (u.name === 'board_history') return { type: 'tool_result', tool_use_id: u.id, content: await TT.historyFor(+u.input?.hours_ago || 1) };
           const r = { ok: !ctx.errors.length, applied: ctx.count, refs: Object.fromEntries(ctx.refs), errors: ctx.errors.splice(0) };
           return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(r), is_error: !r.ok };
@@ -468,6 +483,7 @@ const AI = {
       }
       if (ctx.select && !bg) D.select(ctx.select);
       if (ctx.zoom && !bg) { const z = ctx.zoom; const ids = Act.ids(ctx, z); const b = ids.length ? unionB(ids.map(i => bounds(D.get(i)))) : (isFinite(+z.w) ? { x: +z.x, y: +z.y, w: +z.w, h: +z.h } : null); if (b) zoomTo(b, 80, 2); }
+      if (ctx.after && !bg) ctx.after();
       if (ctx.count) { H.commit(); LiveRender.kick(); }
       const reply = say || streamed || (ctx.count ? 'Done.' : '');
       if (bg) return { reply, created: ctx.created };

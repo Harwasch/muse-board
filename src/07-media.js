@@ -74,7 +74,7 @@ const Media = {
   near(b, w = b.w, h = b.h) { return { x: b.x + b.w + 40, y: b.y, w, h }; },
 
   async promptGenerate(at) {
-    const r = await UI.ask({ title: 'Generate image', placeholder: 'A lighthouse on a cliff at golden hour, oil painting', ok: 'Generate', extra: `<div class="row"><select data-x="aspect"><option value="1:1">Square</option><option value="16:9">Wide</option><option value="9:16">Tall</option><option value="4:3">4:3</option></select></div>` });
+    const r = await UI.ask({ title: 'Generate image', placeholder: 'A lighthouse on a cliff at golden hour, oil painting', ok: 'Generate', extra: `<div class="row" style="gap:8px"><select data-x="aspect"><option value="1:1">Square</option><option value="16:9">Wide</option><option value="9:16">Tall</option><option value="4:3">4:3</option></select>${Tiers.seg()}</div>`, mount: c => Tiers.bind(c) });
     if (!r?.text) return;
     const [aw, ah] = (r.aspect || '1:1').split(':').map(Number), base = 480 / Math.max(D.cam.z, .3);
     const w = aw >= ah ? base : base * aw / ah, h = aw >= ah ? base * ah / aw : base;
@@ -85,7 +85,7 @@ const Media = {
     if (!Settings.get('falKey')) { Settings.need('falKey'); return null; }
     const s = this.placeholder(box, { prompt });
     this.job(s, 'Generating', async () => {
-      const out = await Fal.run(Settings.fal('gen'), { prompt, image_size: sz64(box.w, box.h), num_images: 1, enable_safety_checker: true });
+      const out = await Fal.go('gen', { prompt, w: box.w, h: box.h });
       await this.setImage(s, Fal.url(out));
     });
     return s;
@@ -94,14 +94,14 @@ const Media = {
     if (!s) return;
     prompt ||= (await UI.ask({ title: 'Edit image', placeholder: 'Make it night time, add falling snow', ok: 'Edit' }))?.text; if (!prompt) return;
     this.job(s, 'Editing', async () => {
-      const out = await Fal.run(Settings.fal('edit'), { prompt, image_url: shapeImageData(s).url });
+      const out = await Fal.go('edit', { prompt, image: shapeImageData(s).url, w: s.w, h: s.h });
       await this.setImage(s, Fal.url(out)); D.update(s.id, { prompt: (s.prompt ? s.prompt + ' · ' : '') + prompt });
     });
   },
   async vary(s) {
     if (!s) return; const t = this.placeholder(this.near(s), { prompt: s.prompt });
     this.job(t, 'Variation', async () => {
-      const out = await Fal.run(Settings.fal('vary'), { image_url: shapeImageData(s, 1024).url, image_size: sz64(s.w, s.h), num_images: 1 });
+      const out = await Fal.go('vary', { image: shapeImageData(s, 1024).url, w: s.w, h: s.h });
       await this.setImage(t, Fal.url(out));
     });
   },
@@ -126,21 +126,39 @@ const Media = {
     });
   },
   inpaint(s) { if (s) Paint.start(s); },
-  async animate(s, prompt) {
+  // the dialog opens at once; a vision model fills in a prompt and a few one-word directions
+  async animate(s, prompt, { auto } = {}) {
     if (!s) return;
-    prompt ||= (await UI.ask({ title: 'Animate image', placeholder: 'Slow camera push in, leaves drifting in the wind', ok: 'Animate', value: '' }))?.text; if (prompt == null) return;
+    if (!prompt && auto) { try { prompt = Settings.get('anthropicKey') ? (await Motion.ideas(s)).prompt : ''; } catch {} }
+    if (!prompt && !auto) {
+      const ctl = new AbortController(); let touched = false;
+      const r = await UI.ask({ title: 'Animate', placeholder: 'Slow camera push in, leaves drifting in the wind', ok: 'Animate', value: '',
+        extra: `<div class="ideas" id="aideas">${Settings.get('anthropicKey') ? '<span class="chip shimmer">Looking at the image</span>' : ''}</div><div class="row" style="margin-top:8px">${Tiers.seg()}</div>`,
+        mount: (c, q) => {
+          Tiers.bind(c); q.oninput = () => touched = true;
+          if (!Settings.get('anthropicKey')) return;
+          Motion.ideas(s, ctl.signal).then(o => {
+            const box = $('#aideas', c); if (!box) return;
+            if (!touched && o.prompt) { q.value = o.prompt; q.select(); }
+            const all = [{ label: 'Best', prompt: o.prompt }, ...o.ideas].filter(x => x.prompt);
+            box.innerHTML = all.map((x, i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-i="${i}">${esc(x.label)}</button>`).join('');
+            box.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { q.value = all[+b.dataset.i].prompt; touched = true; box.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); q.focus(); });
+          }).catch(() => { const box = $('#aideas', c); if (box) box.innerHTML = ''; });
+        } });
+      ctl.abort();
+      if (r == null) return; prompt = r.text;
+    }
     const v = D.add({ type: 'video', ...this.near(s), busy: true, busyLabel: 'Animating', prompt: prompt || 'subtle natural motion' });
-    const model = Settings.fal('i2v'), img = shapeImageData(s, 1280).url;
+    const img = shapeImageData(s, 1280).url;
     this.job(v, 'Animating · about a minute', async () => {
-      const input = { prompt: prompt || 'subtle natural motion, cinematic', duration: '5' };
-      if (/v3|start_image/i.test(model)) input.start_image_url = img; else input.image_url = img;
-      const out = await Fal.run(model, input); await this.setVideo(v, Fal.url(out));
+      const out = await Fal.go('i2v', { prompt: prompt || 'subtle natural motion, cinematic', image: img, w: s.w, h: s.h }); await this.setVideo(v, Fal.url(out));
     });
+    return v;
   },
   textVideo(prompt, box) {
     if (!prompt) return; if (!Settings.need('falKey')) return;
     const v = D.add({ type: 'video', ...box, busy: true, busyLabel: 'Filming', prompt });
-    this.job(v, 'Filming · about a minute', async () => { const out = await Fal.run(Settings.fal('t2v'), { prompt, duration: '5', aspect_ratio: box.w >= box.h ? '16:9' : '9:16' }); await this.setVideo(v, Fal.url(out)); });
+    this.job(v, 'Filming · about a minute', async () => { const out = await Fal.go('t2v', { prompt, w: box.w, h: box.h }); await this.setVideo(v, Fal.url(out)); });
     return v;
   },
   async setVideo(v, url) {
@@ -155,7 +173,7 @@ const Media = {
     const b = unionB(all.map(bounds)); const t = this.placeholder(this.near(b), { prompt });
     const img = renderForModel(b, 1024, all.map(s => s.id));
     this.job(t, 'Rendering', async () => {
-      const out = await Fal.run(Settings.fal('edit'), { prompt: `Turn this sketch into ${prompt}. Keep the same composition, layout and subjects.`, image_url: img });
+      const out = await Fal.go('edit', { prompt: `Turn this sketch into ${prompt}. Keep the same composition, layout and subjects.`, image: img, w: b.w, h: b.h });
       await this.setImage(t, Fal.url(out));
     });
   }
@@ -383,7 +401,7 @@ const Applets = {
       if (this.calls.length > 30) return reply(null, 'rate limited');
       this.calls.push(now);
       if (d.k === 'ask') return reply(await Claude.text(String(d.a).slice(0, 20000), { system: 'You answer requests coming from a small app on a whiteboard. Reply with just the content asked for, concise, no preamble.', effort: 'low' }));
-      if (d.k === 'image') { const out = await Fal.run(Settings.fal('gen'), { prompt: String(d.a).slice(0, 2000), image_size: 'square_hd', num_images: 1 }); return reply(await Fal.toData(Fal.url(out))); }
+      if (d.k === 'image') { const out = await Fal.go('gen', { prompt: String(d.a).slice(0, 2000), w: 1024, h: 1024 }); return reply(await Fal.toData(Fal.url(out))); }
       reply(null, 'unknown call');
     } catch (err) { reply(null, err?.message === 'nokey' ? 'No Anthropic key' : err?.message === 'nofal' ? 'No fal.ai key' : String(err?.message || err)); }
   }

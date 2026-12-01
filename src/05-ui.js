@@ -52,7 +52,7 @@ const UI = {
     q.addEventListener('input', () => { q.style.height = 'auto'; q.style.height = Math.min(160, q.scrollHeight) + 'px'; });
     q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); AI.submitBar(); } if (e.key === 'Escape') AI.closeBar(); });
     $('#aigo').onclick = () => AI.submitBar(); $('#aimic').onclick = () => Voice.dictateInto(q);
-    document.addEventListener('pointerdown', e => { if (!e.target.closest('#menu,#ctx,#bmenu')) this.closeMenus(); }, true);
+    document.addEventListener('pointerdown', e => { if (!e.target.closest('#menu,#ctx,#bmenu')) this.closeMenus(); if (this._pop && !e.target.closest('#style,#stylepop')) this.stylePop(null); }, true);
     // file input & drops
     $('#filein').onchange = async e => { const at = R.toWorld({ x: R.W / 2, y: R.H / 2 }); for (const f of e.target.files) await addFile(f, at); e.target.value = ''; };
     let dragN = 0;
@@ -75,41 +75,68 @@ const UI = {
   toolbar() {
     const t = Tools.tool;
     $('#tools').innerHTML = TOOLS.map(x => x.sep ? '<span class="sep"></span>' : `<button class="ib ${t === x.id ? 'on' : ''}" data-t="${x.id}" title="${x.t} (${x.k.toUpperCase()})">${icon(x.id === 'geo' ? (D.style.geo === 'rect' ? 'square' : D.style.geo) : x.icon)}<span class="k">${x.k === 'r' ? '' : ''}</span></button>`).join('')
-      + `<span class="sep"></span><button class="ib ai" id="tgen" title="Generate image">${icon('wand')}</button><button class="ib ai" id="tapp" title="Make an applet">${icon('app')}</button>`;
+      + `<span class="sep"></span><button class="ib ai" id="tgen" title="Generate image">${icon('wand')}</button><button class="ib ai" id="ttier" title="Quality">${Tiers.icon()}</button><button class="ib ai" id="tapp" title="Make an applet">${icon('app')}</button>`;
     $$('#tools [data-t]').forEach(b => b.onclick = () => Tools.set(b.dataset.t));
-    $('#tgen').onclick = () => Media.promptGenerate(); $('#tapp').onclick = () => Applets.prompt();
+    $('#tgen').onclick = () => Media.promptGenerate(); $('#ttier').onclick = e => { e.stopPropagation(); Tiers.pop(); }; $('#tapp').onclick = () => Applets.prompt();
   },
   hist() { const u = $('#bundo'), r = $('#bredo'); if (!u) return; u.disabled = H.i <= 0; r.disabled = H.i >= H.stack.length - 1; },
   zoomLabel() { const l = $('#zlabel'); if (l) l.textContent = Math.round(D.cam.z * 100) + '%'; },
   onSel() { this.stylePanel(); SelBar.key = null; R.dirty(); },
-  // style panel
+  // style strip: one icon per property on the right edge; each opens a small visual picker
   stylePanel() {
     const p = $('#style'); const sel = D.selected();
     const drawing = ['draw', 'marker', 'geo', 'arrow', 'line', 'text', 'sticky'].includes(Tools.tool);
     const types = new Set(sel.map(s => s.type)); if (!sel.length) types.add({ draw: 'draw', marker: 'draw', geo: 'geo', arrow: 'arrow', line: 'line', text: 'text', sticky: 'sticky' }[Tools.tool]);
     const styleable = [...types].some(t => ['geo', 'draw', 'arrow', 'line', 'text', 'sticky', 'frame'].includes(t));
-    if ((!sel.length && !drawing) || !styleable) { p.hidden = true; return; }
+    if ((!sel.length && !drawing) || !styleable) { p.hidden = true; this.stylePop(null); return; }
     p.hidden = false;
     const st = sel.length ? { ...D.style, ...sel[0].style } : D.style;
+    const geo = sel.find(s => s.type === 'geo')?.geo || D.style.geo || 'rect';
     const has = (...k) => k.some(x => types.has(x));
-    let h = '';
-    if (has('sticky')) h += `<div class="row">${Object.keys(STICKY).filter(k => k !== 'ink').map(c => `<button class="sw ${st.sticky === c ? 'on' : ''}" data-k="sticky" data-v="${c}" style="background:${STICKY[c]}" title="${c}"></button>`).join('')}</div>`;
-    if (has('geo', 'draw', 'arrow', 'line', 'text', 'frame')) h += `<div class="row">${COLOR_NAMES.map(c => `<button class="sw ${st.color === c ? 'on' : ''}" data-k="color" data-v="${c}" style="background:${col(c)}" title="${c}"></button>`).join('')}</div>`;
-    if (has('geo', 'draw', 'frame')) h += seg('fill', st.fill, [['none', 'None'], ['semi', 'Tint'], ['solid', 'Solid'], ['pattern', 'Hatch']]);
-    if (has('geo', 'draw', 'arrow', 'line')) h += seg('sw', st.sw, [['s', 'S'], ['m', 'M'], ['l', 'L'], ['xl', 'XL']]) + seg('dash', st.dash, [['solid', '—'], ['dashed', '- -'], ['dotted', '···']]);
-    if (has('geo')) h += `<div class="row">${['rect', 'ellipse', 'diamond', 'triangle', 'hexagon', 'star'].map(g => `<button class="ib ${(sel[0]?.geo || D.style.geo) === g ? 'on' : ''}" data-k="geo" data-v="${g}" title="${g}">${icon(g === 'rect' ? 'square' : g)}</button>`).join('')}</div>`;
-    if (has('geo', 'text', 'sticky', 'arrow', 'line')) h += seg('font', st.font, [['hand', 'Hand'], ['sans', 'Sans'], ['serif', 'Serif'], ['mono', 'Mono']]) + seg('fs', st.fs, [['s', 'S'], ['m', 'M'], ['l', 'L'], ['xl', 'XL']]) + seg('align', st.align, [['start', 'Left'], ['middle', 'Center'], ['end', 'Right']]);
-    if (has('arrow')) h += seg('arrowStart', st.arrowStart, [['none', '—'], ['arrow', '←'], ['triangle', '◀'], ['dot', '●']]) + seg('arrowEnd', st.arrowEnd, [['none', '—'], ['arrow', '→'], ['triangle', '▶'], ['dot', '●']]);
-    if (has('geo', 'arrow', 'line')) h += seg('sketch', String(!!st.sketch), [['false', 'Clean'], ['true', 'Sketchy']]);
-    h += `<input type="range" min="0.1" max="1" step="0.05" value="${st.opacity ?? 1}" data-k="opacity" title="Opacity">`;
-    p.innerHTML = h;
-    p.querySelectorAll('[data-k]').forEach(el => {
-      const k = el.dataset.k;
-      const fn = () => { let v = el.dataset.v ?? el.value; if (k === 'opacity') v = +v; if (k === 'sketch') v = v === 'true'; applyStyle(k, v); };
+    const G = StyleG; this._st = { st, geo, has };
+    const groups = [];
+    if (has('sticky')) groups.push(['sticky', G.dot(STICKY[st.sticky] || STICKY.yellow, true)]);
+    if (has('geo', 'draw', 'arrow', 'line', 'text', 'frame')) groups.push(['color', G.dot(col(st.color))]);
+    if (has('geo', 'draw', 'frame')) groups.push(['fill', G.fill(st.fill, col(st.color))]);
+    if (has('geo', 'draw', 'arrow', 'line')) groups.push(['stroke', G.line(SW[st.sw] || 3.5, st.dash, st.sketch)]);
+    if (has('geo')) groups.push(['geo', icon(geo === 'rect' ? 'square' : geo)]);
+    if (has('geo', 'text', 'sticky', 'arrow', 'line')) groups.push(['text', G.aa(st.font, 15)]);
+    if (has('arrow')) groups.push(['heads', G.heads(st.arrowStart, st.arrowEnd)]);
+    groups.push(['opacity', G.opa(st.opacity ?? 1)]);
+    p.innerHTML = groups.map(([k, h]) => `<button class="sb ${this._pop === k ? 'on' : ''}" data-g="${k}" aria-label="${k}">${h}</button>`).join('');
+    p.querySelectorAll('[data-g]').forEach(b => b.onclick = () => this.stylePop(this._pop === b.dataset.g ? null : b.dataset.g));
+    if (this._pop && !groups.some(g => g[0] === this._pop)) this._pop = null;
+    this.stylePop(this._pop, true);
+  },
+  stylePop(k, keep) {
+    const pop = $('#stylepop'); this._pop = k;
+    $$('#style .sb').forEach(b => b.classList.toggle('on', b.dataset.g === k));
+    if (!k || !this._st) { pop.hidden = true; return; }
+    const { st, geo } = this._st, G = StyleG;
+    const tiles = (key, opts, cur) => `<div class="pr">${opts.map(([v, h]) => `<button class="pt ${String(cur) === String(v) ? 'on' : ''}" data-k="${key}" data-v="${v}" aria-label="${key} ${v}">${h}</button>`).join('')}</div>`;
+    const c = col(st.color);
+    const body = {
+      sticky: () => `<div class="pg">${Object.keys(STICKY).filter(x => x !== 'ink').map(x => `<button class="pt ${st.sticky === x ? 'on' : ''}" data-k="sticky" data-v="${x}" aria-label="${x}">${G.dot(STICKY[x], true)}</button>`).join('')}</div>`,
+      color: () => `<div class="pg">${COLOR_NAMES.map(x => `<button class="pt ${st.color === x ? 'on' : ''}" data-k="color" data-v="${x}" aria-label="${x}">${G.dot(col(x))}</button>`).join('')}</div>`,
+      fill: () => tiles('fill', ['none', 'semi', 'solid', 'pattern'].map(v => [v, G.fill(v, c)]), st.fill),
+      stroke: () => tiles('sw', Object.keys(SW).map(v => [v, G.line(SW[v], 'solid')]), st.sw) + tiles('dash', ['solid', 'dashed', 'dotted'].map(v => [v, G.line(3, v)]), st.dash) + tiles('sketch', [[false, G.line(3, 'solid')], [true, G.line(3, 'solid', true)]], !!st.sketch),
+      geo: () => `<div class="pg">${['rect', 'ellipse', 'diamond', 'triangle', 'hexagon', 'star'].map(g => `<button class="pt ${geo === g ? 'on' : ''}" data-k="geo" data-v="${g}" aria-label="${g}">${icon(g === 'rect' ? 'square' : g)}</button>`).join('')}</div>`,
+      text: () => tiles('font', Object.keys(FONTS).map(v => [v, G.aa(v, 16)]), st.font) + tiles('fs', Object.keys(FS).map((v, i) => [v, G.aa(st.font, 10 + i * 4, 'A')]), st.fs) + tiles('align', ['start', 'middle', 'end'].map(v => [v, G.align(v)]), st.align),
+      heads: () => tiles('arrowStart', ['none', 'arrow', 'triangle', 'dot'].map(v => [v, G.heads(v, 'none')]), st.arrowStart) + tiles('arrowEnd', ['none', 'arrow', 'triangle', 'dot'].map(v => [v, G.heads('none', v)]), st.arrowEnd),
+      opacity: () => `<div class="pr po"><input type="range" min="0.1" max="1" step="0.05" value="${st.opacity ?? 1}" data-k="opacity" aria-label="opacity"><span>${Math.round((st.opacity ?? 1) * 100)}</span></div>`,
+    }[k]();
+    pop.innerHTML = body; pop.dataset.g = k;
+    pop.querySelectorAll('[data-k]').forEach(el => {
+      const key = el.dataset.k;
+      const fn = () => { let v = el.dataset.v ?? el.value; if (key === 'opacity') { v = +v; el.nextElementSibling.textContent = Math.round(v * 100); } if (key === 'sketch') v = v === 'true'; applyStyle(key, v); };
       if (el.tagName === 'INPUT') { el.oninput = fn; el.onchange = () => H.commit(); } else el.onclick = fn;
     });
-    p.querySelectorAll('[data-a]').forEach(el => el.onclick = () => runAction(el.dataset.a));
-    function seg(k, v, opts) { return `<div class="seg">${opts.map(([val, lbl]) => `<button class="${String(v) === val ? 'on' : ''}" data-k="${k}" data-v="${val}">${lbl}</button>`).join('')}</div>`; }
+    pop.hidden = false;
+    const b = $(`#style [data-g="${k}"]`).getBoundingClientRect(), r = pop.getBoundingClientRect();
+    const narrow = innerWidth <= 600;
+    const x = narrow ? clamp(b.left + b.width / 2 - r.width / 2, 8, innerWidth - r.width - 8) : b.left - r.width - 8;
+    const y = narrow ? b.top - r.height - 8 : clamp(b.top + b.height / 2 - r.height / 2, 8, innerHeight - r.height - 8);
+    Object.assign(pop.style, { left: x + 'px', top: y + 'px' });
   },
   // main menu
   menu() {
@@ -157,13 +184,14 @@ const UI = {
   closeModal() { $('#modal').hidden = true; $('#mcard').innerHTML = ''; R.dirty(); },
   confirm(q, yes, fn) { this.modal(`<h2>${esc(q)}</h2><div class="btns"><button class="btn" id="cno">Cancel</button><button class="btn pri" id="cyes">${esc(yes)}</button></div>`, c => { $('#cno', c).onclick = () => this.closeModal(); $('#cyes', c).onclick = () => { this.closeModal(); fn(); }; }); },
   // a prompt dialog that returns text (and optional extras)
-  ask({ title, placeholder = '', value = '', ok = 'Go', extra = '' }) {
+  ask({ title, placeholder = '', value = '', ok = 'Go', extra = '', mount }) {
     return new Promise(res => {
       this.modal(`<h2>${esc(title)}</h2><textarea id="askq" rows="3" placeholder="${esc(placeholder)}">${esc(value)}</textarea>${extra}<div class="btns"><button class="btn" id="askno">Cancel</button><button class="btn aib" id="askok">${esc(ok)}</button></div>`, c => {
         const q = $('#askq', c); q.focus(); q.select();
         const done = v => { const ex = {}; c.querySelectorAll('[data-x]').forEach(el => ex[el.dataset.x] = el.type === 'checkbox' ? el.checked : el.value); this.closeModal(); res(v == null ? null : { text: v, ...ex }); };
         $('#askno', c).onclick = () => done(null); $('#askok', c).onclick = () => done(q.value.trim());
         q.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); done(q.value.trim()); } if (e.key === 'Escape') done(null); };
+        mount?.(c, q, done);
       });
     });
   }
@@ -206,6 +234,27 @@ const SelBar = {
     const x = clamp((a.x + c.x) / 2 - w / 2, 12, R.W - w - 12);
     el.style.left = x + 'px'; el.style.top = y + 'px';
   }
+};
+// small SVG previews for the style strip
+const StyleG = {
+  svg: (inner, vb = '0 0 24 24') => `<svg viewBox="${vb}" class="g">${inner}</svg>`,
+  dot(c, sq) { return this.svg(sq ? `<rect x="4" y="4" width="16" height="16" rx="3" fill="${c}"/>` : `<circle cx="12" cy="12" r="8" fill="${c}"/>`); },
+  fill(v, c) {
+    const inner = v === 'solid' ? `fill="${c}"` : v === 'semi' ? `fill="${c}" fill-opacity=".3"` : v === 'pattern' ? `fill="url(#hp)"` : 'fill="none"';
+    return this.svg(`<defs><pattern id="hp" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0v4" stroke="${c}" stroke-width="1.6"/></pattern></defs><rect x="4.5" y="4.5" width="15" height="15" rx="3" ${inner} stroke="${c}" stroke-width="1.6"/>`);
+  },
+  line(w, dash, sketch) {
+    const da = dash === 'dashed' ? `stroke-dasharray="${w * 2.2} ${w * 1.6}"` : dash === 'dotted' ? `stroke-dasharray="0.1 ${w * 2}"` : '';
+    const d = sketch ? 'M4 14c3-5 5 3 8-1s5-4 8 0' : 'M4 12h16';
+    return this.svg(`<path d="${d}" fill="none" stroke="currentColor" stroke-width="${Math.min(w, 7)}" stroke-linecap="round" ${da}/>`);
+  },
+  aa(font, size, t = 'Aa') { return `<span class="ga" style="font-family:${FONTS[font] || FONTS.hand};font-size:${size}px">${t}</span>`; },
+  align(v) { const xs = { start: [4, 4, 4], middle: [6, 4, 8], end: [8, 4, 12] }[v]; const ws = [12, 16, 8]; return this.svg(xs.map((x, i) => `<path d="M${x} ${7 + i * 5}h${ws[i]}"/>`).join('') ); },
+  heads(a, b) {
+    const end = (v, x, dir) => v === 'arrow' ? `<path d="M${x - 5 * dir} 7l${5 * dir} 5-${5 * dir} 5" fill="none"/>` : v === 'triangle' ? `<path d="M${x - 6 * dir} 7l${6 * dir} 5-${6 * dir} 5z" fill="currentColor"/>` : v === 'dot' ? `<circle cx="${x - 2 * dir}" cy="12" r="2.6" fill="currentColor"/>` : '';
+    return this.svg(`<path d="M3 12h18"/>${end(a, 3, -1)}${end(b, 21, 1)}`);
+  },
+  opa(o) { return this.svg(`<circle cx="12" cy="12" r="8" stroke-width="1.4"/><path d="M12 4a8 8 0 000 16z" fill="currentColor" fill-opacity="${o}" stroke="none"/>`); },
 };
 function applyStyle(k, v) {
   if (k === 'geo') { D.style.geo = v; D.selected().forEach(s => { if (s.type === 'geo') { s.geo = v; s._v++; } }); }

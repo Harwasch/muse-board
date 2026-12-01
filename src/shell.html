@@ -41,6 +41,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc)}
 #bname{background:none;border:0;padding:6px 8px;width:150px;font-weight:600}
 #bname:focus{background:var(--panel2)}
 #pages{left:max(12px,env(safe-area-inset-left,0px));top:calc(max(12px,env(safe-area-inset-top,0px)) + 56px);width:240px;max-height:calc(100vh - 150px);display:flex;flex-direction:column;padding:6px;z-index:19}
+#pages[hidden]{display:none}
 #ptree{overflow:auto;min-height:0;flex:1}
 #pages .pr{display:flex;align-items:center;gap:2px;height:32px;border-radius:8px;cursor:pointer;color:var(--mut);font-size:13.5px;position:relative}
 #pages .pr:hover{background:var(--panel2);color:var(--ink)}
@@ -70,11 +71,30 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc)}
 #zlabel{min-width:52px;text-align:center;font-variant-numeric:tabular-nums;font-size:13px;height:36px;border-radius:9px}
 #zlabel:hover{background:var(--panel2)}
 #histc{left:max(12px,env(safe-area-inset-left,0px));bottom:max(14px,env(safe-area-inset-bottom,0px));display:flex;gap:2px;padding:5px}
-#style{left:max(12px,env(safe-area-inset-left,0px));top:72px;width:212px;padding:10px;display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 150px);overflow:auto}
-#style[hidden]{display:none}
+#style{right:max(12px,env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);padding:4px;display:flex;flex-direction:column;gap:2px}
+#style[hidden],#stylepop[hidden]{display:none}
+.sb,.pt{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;color:var(--ink);flex:none}
+.sb:hover,.pt:hover{background:var(--panel2)}
+.sb.on,.pt.on{background:var(--panel2);box-shadow:inset 0 0 0 1.5px var(--acc)}
+.sb svg,.pt svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ga{line-height:1;color:var(--ink)}
+#stylepop{padding:6px;display:flex;flex-direction:column;gap:6px;z-index:22}
+#stylepop .pr{display:flex;gap:2px}
+#stylepop .pg{display:grid;grid-template-columns:repeat(5,36px);gap:2px}
+#stylepop .po{align-items:center;gap:10px;width:200px;padding:0 6px;height:36px}
+#stylepop .po span{font-size:12px;color:var(--mut);min-width:26px;text-align:right;font-variant-numeric:tabular-nums}
+#tierpop{display:flex;gap:6px;padding:6px;align-items:center;z-index:41}
+#tierpop[hidden]{display:none}
+.seg.tierseg button{display:flex;gap:6px;align-items:center;padding:0 10px;height:32px}
+.tierseg svg,#ttier svg{width:18px;height:18px;stroke:currentColor;fill:none}
+.ideas{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:30px}
+.ideas .chip{cursor:pointer}
+.ideas .chip.on{border-color:var(--ai);color:var(--ink)}
+.shimmer{animation:shim 1.2s ease-in-out infinite}
+@keyframes shim{50%{opacity:.45}}
+.mgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:12px}
+@media(max-width:600px){.mgrid{grid-template-columns:1fr}}
 .row{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.sw{width:22px;height:22px;border-radius:50%;border:2px solid transparent;flex:none}
-.sw.on{border-color:var(--ink)}
 .seg{display:flex;background:var(--panel2);border-radius:8px;padding:2px;gap:2px}
 .seg button{flex:1;height:28px;border-radius:6px;display:grid;place-items:center;font-size:12px;color:var(--mut)}
 .seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px #0004}
@@ -231,7 +251,7 @@ input[type=range]{padding:0;border:0;background:none;width:100%;accent-color:var
 #ttc i{width:8px;height:8px;border-radius:2px;display:inline-block;margin-left:4px}
 #ttc i.r{background:var(--bad)}#ttc i.c{background:#f2b84b}#ttc i.a{background:var(--mut)}
 body.ttopen #tools,body.ttopen #draftbar{display:none}
-@media(max-width:600px){#style{top:auto;bottom:70px;width:auto;right:12px;max-height:40vh}#bname{width:100px}#zoomc .hide-s{display:none}}
+@media(max-width:600px){#style{top:auto;transform:none;bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + 58px);right:50%;translate:50% 0;flex-direction:row}#bname{width:100px}#zoomc .hide-s{display:none}}
 @media(prefers-reduced-motion:reduce){.dot.pulse{animation:none}}
 </style>
 
@@ -242,7 +262,7 @@ body.ttopen #tools,body.ttopen #draftbar{display:none}
 <div id="tools" class="panel"></div>
 <div id="histc" class="panel"></div>
 <div id="zoomc" class="panel"></div>
-<div id="style" class="panel" hidden></div>
+<div id="style" class="panel" hidden></div><div id="stylepop" class="panel" hidden></div><div id="tierpop" class="panel" hidden></div>
 <div id="pages" class="panel" hidden></div>
 <div id="menu" class="panel" hidden></div>
 <div id="ctx" class="panel" hidden></div>
