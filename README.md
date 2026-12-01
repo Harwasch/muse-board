@@ -1,4 +1,4 @@
-# Muse Board
+# Panno
 
 AI-native infinite whiteboard in a single HTML file.
 
