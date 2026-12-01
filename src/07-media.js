@@ -6,6 +6,7 @@ const Fal = {
     const e = new Error(m); e.status = r.status; return e;
   },
   async run(model, input, opts = {}) {
+    if (model.startsWith('replicate:')) return Rep.raw(model.slice(10), input, opts);
     if (!Settings.get('falKey')) throw new Error('nofal');
     const body = JSON.stringify(input);
     if (opts.sync) {
@@ -27,10 +28,25 @@ const Fal = {
     const o = await fetch(q.response_url, { headers: this.hdr(), signal: opts.signal });
     if (!o.ok) throw await this.err(o); return o.json();
   },
+  // put a file on fal's CDN and get a public URL back; falls back to a data URL if that fails
+  async upload(blob, name = 'clip') {
+    if (!blob) throw new Error('nothing to upload');
+    if (!Settings.get('falKey')) return blobToDataURL(blob);
+    const type = blob.type || 'application/octet-stream', ext = (type.split('/')[1] || 'bin').split(';')[0];
+    try {
+      const r = await fetch('https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3', { method: 'POST', headers: this.hdr(), body: JSON.stringify({ content_type: type, file_name: name + '.' + ext }) });
+      if (!r.ok) throw await this.err(r);
+      const { upload_url, file_url } = await r.json();
+      const p = await fetch(upload_url, { method: 'PUT', headers: { 'Content-Type': type }, body: blob });
+      if (!p.ok) throw await this.err(p);
+      return file_url;
+    } catch (e) { if (blob.size > 40e6) throw e; console.warn('fal upload failed, sending inline', e); return blobToDataURL(blob); }
+  },
   url(out) { return out?.images?.[0]?.url || out?.image?.url || out?.video?.url || out?.output?.url || null; },
   async toData(u) { if (!u || u.startsWith('data:')) return u; try { const b = await (await fetch(u)).blob(); return await blobToDataURL(b); } catch { return u; } },
   msg(e) {
     if (e?.message === 'nofal') return 'Add your fal.ai key in Settings';
+    if (e?.rep) return e.message;
     if (e?.status === 401 || e?.status === 403) return 'fal.ai key was rejected';
     if (e?.status === 422) return 'fal.ai rejected the request: ' + e.message;
     if (/Failed to fetch|NetworkError/i.test(e?.message || '')) return 'Could not reach fal.ai (network)';

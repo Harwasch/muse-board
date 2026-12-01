@@ -2,16 +2,17 @@
 const FAL_DEFAULTS = {
   gen: 'fal-ai/flux/schnell', edit: 'fal-ai/flux-pro/kontext', fill: 'fal-ai/flux-pro/v1/fill', vary: 'fal-ai/flux/dev/redux',
   live: 'fal-ai/fast-lightning-sdxl/image-to-image', i2v: 'fal-ai/kling-video/v2.1/standard/image-to-video',
-  t2v: 'fal-ai/kling-video/v3/pro/text-to-video', cut: 'fal-ai/birefnet/v2', up: 'fal-ai/clarity-upscaler', stt: 'fal-ai/wizper'
+  t2v: 'fal-ai/kling-video/v3/pro/text-to-video', cut: 'fal-ai/birefnet/v2', up: 'fal-ai/clarity-upscaler', stt: 'fal-ai/wizper',
+  v2v: 'fal-ai/kling-video/o3/pro/video-to-video/edit', kf: 'fal-ai/kling-video/o3/pro/image-to-video'
 };
 // three quality tiers for everything that runs on fal.ai; a pick in Models overrides the tier for that task
 const FAL_TIERS = {
   fast: { gen: 'fal-ai/flux-2/klein/4b', edit: 'fal-ai/flux-2-pro/edit', vary: 'fal-ai/flux/dev/redux', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
-  standard: { gen: 'fal-ai/nano-banana-2', edit: 'fal-ai/nano-banana-2/edit', vary: 'fal-ai/nano-banana-2/edit', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
-  best: { gen: 'openai/gpt-image-2', edit: 'openai/gpt-image-2/edit', vary: 'openai/gpt-image-2/edit', i2v: 'bytedance/seedance-2.0/image-to-video', t2v: 'fal-ai/kling-video/v3/pro/text-to-video' }
+  standard: { gen: 'google/nano-banana-2.1', edit: 'google/nano-banana-2.1/edit', vary: 'google/nano-banana-2.1/edit', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
+  best: { gen: 'openai/gpt-image-2.5/sunburst/text-to-image', edit: 'openai/gpt-image-2.5/sunburst/edit', vary: 'openai/gpt-image-2.5/sunburst/edit', i2v: 'bytedance/seedance-2.0/image-to-video', t2v: 'fal-ai/kling-video/v3/pro/text-to-video' }
 };
 const SET_DEFAULTS = {
-  anthropicKey: '', falKey: '', deepgramKey: '', model: 'claude-opus-5-5', effortVoice: 'low', effortTyped: 'medium',
+  anthropicKey: '', falKey: '', deepgramKey: '', replicateKey: '', replicateProxy: '', model: 'claude-opus-5-5', effortVoice: 'low', effortTyped: 'medium',
   snapshot: true, tts: true, webSearch: true, wake: '', wheelZoom: false, snapGrid: false, lang: '', voice: '', fal: FAL_DEFAULTS
 };
 const Settings = {
@@ -34,6 +35,8 @@ const Settings = {
     UI.modal(`<h2>Settings</h2>
       <div class="fld"><label>Anthropic API key</label><input data-k="anthropicKey" type="password" autocomplete="off" placeholder="sk-ant-…" value="${esc(g('anthropicKey'))}"></div>
       <div class="fld"><label>fal.ai API key</label><input data-k="falKey" type="password" autocomplete="off" placeholder="key-id:secret" value="${esc(g('falKey'))}"></div>
+      <div class="fld"><label>Replicate API token</label><input data-k="replicateKey" type="password" autocomplete="off" placeholder="optional · r8_…" value="${esc(g('replicateKey'))}"></div>
+      <div class="fld"><label>Replicate relay</label><input data-k="replicateProxy" autocomplete="off" placeholder="https://…" value="${esc(g('replicateProxy'))}"></div>
       <div class="fld"><label>Deepgram API key</label><input data-k="deepgramKey" type="password" autocomplete="off" placeholder="optional" value="${esc(g('deepgramKey'))}"></div>
       <h3>Claude</h3>
       <div class="fld"><label>Model</label>${sel('model', [['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5']])}</div>
@@ -63,6 +66,7 @@ const Settings = {
   },
   need(k) {
     if (this.get(k)) return true;
+    if (k === 'falKey' && this.get('replicateKey')) return true; // Replicate-picked models run without fal
     UI.toast(k === 'anthropicKey' ? 'Add your Anthropic key in Settings' : 'Add your fal.ai key in Settings', true);
     this.open(k); return false;
   }

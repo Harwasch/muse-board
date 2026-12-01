@@ -97,6 +97,15 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc)}
 .ideas .chip.on{border-color:var(--ai);color:var(--ink)}
 .shimmer{animation:shim 1.2s ease-in-out infinite}
 @keyframes shim{50%{opacity:.45}}
+.msq{display:flex;gap:8px;align-items:center;margin:4px 0 10px}.msq input{flex:1;min-width:0}.msq .seg{flex:0 0 auto}.msq .seg button{flex:0 0 auto;padding:0 10px}
+.mslist{max-height:min(56vh,520px);overflow:auto;display:flex;flex-direction:column;gap:2px;margin:0 -6px}
+.msr{display:flex;gap:10px;align-items:center;padding:6px;border-radius:10px;text-align:left;width:100%;color:var(--ink)}
+.msr:hover{background:var(--panel2)}.msr.on{background:var(--panel2);box-shadow:inset 0 0 0 1px var(--acc)}
+.msr img,.msr .msi{width:40px;height:40px;border-radius:8px;object-fit:cover;flex:0 0 40px;background:var(--panel2)}
+.mst{flex:1;min-width:0;display:flex;flex-direction:column}.mst b{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mst span{font:11px ui-monospace,monospace;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msr em{font-style:normal;font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.msnote{color:var(--mut);font-size:12px;padding:8px}
 .mgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:12px}
 @media(max-width:600px){.mgrid{grid-template-columns:1fr}}
 .row{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
@@ -248,6 +257,21 @@ input[type=range]{padding:0;border:0;background:none;width:100%;accent-color:var
 #mlines .ml b{font-weight:600}
 #mlines .ml.ask{color:var(--ai2)}
 #mlines .ml.im{color:var(--mut);font-style:italic}
+#dir{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;padding:12px 12px max(10px,env(safe-area-inset-bottom,0px))}
+#dir .dstage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+#dir .dbox{position:relative;max-width:100%;max-height:100%;display:flex}
+#dv{width:100%;height:100%;object-fit:contain;border-radius:10px;background:#000;display:block}
+#dlook{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border-radius:10px;outline:2px solid var(--ai)}
+#dbusy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;border-radius:999px;background:color-mix(in srgb,var(--panel) 85%,transparent);font-size:13px;animation:pl 1.4s infinite}
+#dlookbar{align-self:center;display:flex;align-items:center;gap:6px;margin-top:8px}
+#dlookbar[hidden]{display:none}
+#dlookbar .btn{display:flex;align-items:center;gap:6px}
+#dlookbar .btn svg{width:16px;height:16px}
+.ddots{display:flex;gap:5px}.ddots i{width:8px;height:8px;border-radius:50%;background:var(--line);cursor:pointer}.ddots i.on{background:var(--ai)}
+#dir .dcmd{display:flex;align-items:center;gap:6px;margin:10px auto 6px;width:min(860px,100%);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:5px 6px}
+#dq{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--ink);font:inherit;font-size:15px;padding:6px 8px}
+#dtime{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+#dtl{width:100%;display:block;cursor:pointer;touch-action:none}
 #replay{left:50%;bottom:max(70px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(620px,calc(100vw - 24px));z-index:23;display:flex;flex-direction:column}
 #replay[hidden]{display:none}
 #replay .mh{display:flex;align-items:center;gap:8px;padding:5px 6px}
@@ -477,7 +501,7 @@ const Save = {
   async now() {
     try {
       const doc = D.toJSON(); doc.assets = {};
-      const used = new Set(D.shapes.map(s => s.asset).filter(Boolean));
+      const used = new Set(D.shapes.flatMap(shapeAssets));
       used.forEach(a => { const v = D.assets.get(a); if (v) doc.assets[a] = v.src; });
       await this.put(Pages.key(), doc);
     } catch (e) { console.warn('save failed', e); }
@@ -497,6 +521,8 @@ function loadDoc(doc) {
 }
 
 // ===== assets (images held once, referenced by id) =====
+// every asset a shape needs: its own, plus the takes in a directed video's branches
+const shapeAssets = s => [s.asset, ...(s.dir?.nodes || []).flatMap(n => n.segs.map(g => g.a))].filter(Boolean);
 const Assets = {
   put(id, src) {
     id ||= 'a' + uid();
@@ -1895,16 +1921,17 @@ addEventListener('keydown', e => { if (e.key === '?' && !e.target.closest?.('inp
 const FAL_DEFAULTS = {
   gen: 'fal-ai/flux/schnell', edit: 'fal-ai/flux-pro/kontext', fill: 'fal-ai/flux-pro/v1/fill', vary: 'fal-ai/flux/dev/redux',
   live: 'fal-ai/fast-lightning-sdxl/image-to-image', i2v: 'fal-ai/kling-video/v2.1/standard/image-to-video',
-  t2v: 'fal-ai/kling-video/v3/pro/text-to-video', cut: 'fal-ai/birefnet/v2', up: 'fal-ai/clarity-upscaler', stt: 'fal-ai/wizper'
+  t2v: 'fal-ai/kling-video/v3/pro/text-to-video', cut: 'fal-ai/birefnet/v2', up: 'fal-ai/clarity-upscaler', stt: 'fal-ai/wizper',
+  v2v: 'fal-ai/kling-video/o3/pro/video-to-video/edit', kf: 'fal-ai/kling-video/o3/pro/image-to-video'
 };
 // three quality tiers for everything that runs on fal.ai; a pick in Models overrides the tier for that task
 const FAL_TIERS = {
   fast: { gen: 'fal-ai/flux-2/klein/4b', edit: 'fal-ai/flux-2-pro/edit', vary: 'fal-ai/flux/dev/redux', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
-  standard: { gen: 'fal-ai/nano-banana-2', edit: 'fal-ai/nano-banana-2/edit', vary: 'fal-ai/nano-banana-2/edit', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
-  best: { gen: 'openai/gpt-image-2', edit: 'openai/gpt-image-2/edit', vary: 'openai/gpt-image-2/edit', i2v: 'bytedance/seedance-2.0/image-to-video', t2v: 'fal-ai/kling-video/v3/pro/text-to-video' }
+  standard: { gen: 'google/nano-banana-2.1', edit: 'google/nano-banana-2.1/edit', vary: 'google/nano-banana-2.1/edit', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
+  best: { gen: 'openai/gpt-image-2.5/sunburst/text-to-image', edit: 'openai/gpt-image-2.5/sunburst/edit', vary: 'openai/gpt-image-2.5/sunburst/edit', i2v: 'bytedance/seedance-2.0/image-to-video', t2v: 'fal-ai/kling-video/v3/pro/text-to-video' }
 };
 const SET_DEFAULTS = {
-  anthropicKey: '', falKey: '', deepgramKey: '', model: 'claude-opus-5-5', effortVoice: 'low', effortTyped: 'medium',
+  anthropicKey: '', falKey: '', deepgramKey: '', replicateKey: '', replicateProxy: '', model: 'claude-opus-5-5', effortVoice: 'low', effortTyped: 'medium',
   snapshot: true, tts: true, webSearch: true, wake: '', wheelZoom: false, snapGrid: false, lang: '', voice: '', fal: FAL_DEFAULTS
 };
 const Settings = {
@@ -1927,6 +1954,8 @@ const Settings = {
     UI.modal(`<h2>Settings</h2>
       <div class="fld"><label>Anthropic API key</label><input data-k="anthropicKey" type="password" autocomplete="off" placeholder="sk-ant-…" value="${esc(g('anthropicKey'))}"></div>
       <div class="fld"><label>fal.ai API key</label><input data-k="falKey" type="password" autocomplete="off" placeholder="key-id:secret" value="${esc(g('falKey'))}"></div>
+      <div class="fld"><label>Replicate API token</label><input data-k="replicateKey" type="password" autocomplete="off" placeholder="optional · r8_…" value="${esc(g('replicateKey'))}"></div>
+      <div class="fld"><label>Replicate relay</label><input data-k="replicateProxy" autocomplete="off" placeholder="https://…" value="${esc(g('replicateProxy'))}"></div>
       <div class="fld"><label>Deepgram API key</label><input data-k="deepgramKey" type="password" autocomplete="off" placeholder="optional" value="${esc(g('deepgramKey'))}"></div>
       <h3>Claude</h3>
       <div class="fld"><label>Model</label>${sel('model', [['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5']])}</div>
@@ -1956,6 +1985,7 @@ const Settings = {
   },
   need(k) {
     if (this.get(k)) return true;
+    if (k === 'falKey' && this.get('replicateKey')) return true; // Replicate-picked models run without fal
     UI.toast(k === 'anthropicKey' ? 'Add your Anthropic key in Settings' : 'Add your fal.ai key in Settings', true);
     this.open(k); return false;
   }
@@ -2564,6 +2594,7 @@ const Fal = {
     const e = new Error(m); e.status = r.status; return e;
   },
   async run(model, input, opts = {}) {
+    if (model.startsWith('replicate:')) return Rep.raw(model.slice(10), input, opts);
     if (!Settings.get('falKey')) throw new Error('nofal');
     const body = JSON.stringify(input);
     if (opts.sync) {
@@ -2585,10 +2616,25 @@ const Fal = {
     const o = await fetch(q.response_url, { headers: this.hdr(), signal: opts.signal });
     if (!o.ok) throw await this.err(o); return o.json();
   },
+  // put a file on fal's CDN and get a public URL back; falls back to a data URL if that fails
+  async upload(blob, name = 'clip') {
+    if (!blob) throw new Error('nothing to upload');
+    if (!Settings.get('falKey')) return blobToDataURL(blob);
+    const type = blob.type || 'application/octet-stream', ext = (type.split('/')[1] || 'bin').split(';')[0];
+    try {
+      const r = await fetch('https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3', { method: 'POST', headers: this.hdr(), body: JSON.stringify({ content_type: type, file_name: name + '.' + ext }) });
+      if (!r.ok) throw await this.err(r);
+      const { upload_url, file_url } = await r.json();
+      const p = await fetch(upload_url, { method: 'PUT', headers: { 'Content-Type': type }, body: blob });
+      if (!p.ok) throw await this.err(p);
+      return file_url;
+    } catch (e) { if (blob.size > 40e6) throw e; console.warn('fal upload failed, sending inline', e); return blobToDataURL(blob); }
+  },
   url(out) { return out?.images?.[0]?.url || out?.image?.url || out?.video?.url || out?.output?.url || null; },
   async toData(u) { if (!u || u.startsWith('data:')) return u; try { const b = await (await fetch(u)).blob(); return await blobToDataURL(b); } catch { return u; } },
   msg(e) {
     if (e?.message === 'nofal') return 'Add your fal.ai key in Settings';
+    if (e?.rep) return e.message;
     if (e?.status === 401 || e?.status === 403) return 'fal.ai key was rejected';
     if (e?.status === 422) return 'fal.ai rejected the request: ' + e.message;
     if (/Failed to fetch|NetworkError/i.test(e?.message || '')) return 'Could not reach fal.ai (network)';
@@ -2966,17 +3012,215 @@ const Applets = {
 };
 addEventListener('message', e => Applets.onMessage(e));
 
+// ---- 07-rep.js ----
+// ===== Replicate as a second provider =====
+// Replicate sends no CORS headers, so the browser talks to it through a small relay the user hosts
+// (proxy/ in the repo). The token still lives only in this browser and is passed through per request.
+const Rep = {
+  base() { return (Settings.get('replicateProxy') || '').trim().replace(/\/+$/, ''); },
+  hdr(json = true) { const h = { Authorization: 'Bearer ' + Settings.get('replicateKey') }; if (json) h['Content-Type'] = 'application/json'; return h; },
+  err(msg, status) { const e = new Error(msg); e.rep = true; e.status = status; return e; },
+  async api(path, init = {}) {
+    if (!Settings.get('replicateKey')) throw this.err('Add your Replicate token in Settings');
+    const b = this.base(); if (!b) throw this.err('Replicate needs a relay address in Settings');
+    let r;
+    try { r = await fetch(b + '/v1' + path, { ...init, headers: { ...this.hdr(!(init.body instanceof FormData)), ...(init.headers || {}) } }); }
+    catch (e) { if (e?.name === 'AbortError') throw e; throw this.err('Could not reach the Replicate relay'); }
+    if (!r.ok) {
+      let m = r.status + ''; try { const j = await r.json(); m = j.detail || j.title || JSON.stringify(j); } catch {}
+      throw this.err(r.status === 401 ? 'Replicate token was rejected' : 'Replicate: ' + String(m).slice(0, 200), r.status);
+    }
+    return r.json();
+  },
+  async schema(model) {
+    const id = 'replicate:' + model, hit = ModelSchema.get(id); if (hit) return hit;
+    const j = await this.api('/models/' + model.split(':')[0]);
+    const sc = ModelSchema.fromOpenAPI(j.latest_version?.openapi_schema) || { p: {}, r: [] };
+    ModelSchema.set(id, sc); return sc;
+  },
+  // big inputs go up as files: fal's CDN when there is a fal key, else Replicate's own file store
+  async file(u, max = 350e3) {
+    if (!u || !u.startsWith('data:') || u.length < max) return u;
+    const blob = await dataURLToBlob(u);
+    if (Settings.get('falKey')) { const f = await Fal.upload(blob, 'input'); if (!f.startsWith('data:')) return f; }
+    const fd = new FormData(); fd.append('content', blob, 'input.' + ((blob.type.split('/')[1] || 'bin').split(';')[0]));
+    const j = await this.api('/files', { method: 'POST', body: fd }); return j.urls?.get || u;
+  },
+  async run(model, input, opts = {}) {
+    const [ref, ver] = model.split(':');
+    const body = JSON.stringify(ver ? { version: ver, input } : { input });
+    let p = await this.api(ver ? '/predictions' : '/models/' + ref + '/predictions', { method: 'POST', body, headers: { Prefer: 'wait=55' }, signal: opts.signal });
+    let wait = 800; const t0 = Date.now();
+    while (!['succeeded', 'failed', 'canceled'].includes(p.status)) {
+      await sleep(wait); wait = Math.min(wait * 1.35, 3000);
+      p = await this.api('/predictions/' + p.id, { signal: opts.signal });
+      opts.onStatus?.({ status: p.status === 'processing' ? 'IN_PROGRESS' : 'IN_QUEUE' });
+      if (Date.now() - t0 > 15 * 60e3) throw this.err('Replicate timed out');
+    }
+    if (p.status !== 'succeeded') throw this.err('Replicate: ' + String(p.error || p.status).slice(0, 200));
+    return this.out(p.output);
+  },
+  // outputs are a URL, a list of them, or an object; hand back the same shape fal gives
+  async out(o) {
+    const urls = [], walk = v => { if (typeof v === 'string') urls.push(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+    walk(o);
+    const f = urls.find(u => /^https?:/.test(u));
+    if (!f) return { text: typeof o === 'string' ? o : (o?.text || o?.transcription || urls.join(' ')) };
+    const r = await fetch(this.base() + '/dl?u=' + encodeURIComponent(f), { headers: this.hdr(false) });
+    if (!r.ok) throw this.err('Could not download the Replicate result');
+    const blob = await r.blob(), data = await blobToDataURL(blob);
+    if (/^video\//.test(blob.type) || /\.(mp4|webm|mov)(\?|$)/i.test(f)) return { video: { url: data } };
+    if (/^audio\//.test(blob.type)) return { audio: { url: data } };
+    return { images: [{ url: data }] };
+  },
+  async go(task, model, o, opts) {
+    const sc = await this.schema(model), j = { ...o };
+    for (const k of ['image', 'end', 'video', 'audio']) if (j[k]) j[k] = await this.file(j[k]);
+    return this.run(model, mapInput(sc, task, j), opts);
+  },
+  // fal-style input from call sites that build their own (speech to text, live render, utilities)
+  raw(model, input, opts) {
+    return this.go('raw', model, { prompt: input.prompt, image: input.image_url || input.image_urls?.[0], video: input.video_url, audio: input.audio_url }, opts);
+  }
+};
+
+// input schemas of models picked from search, so unknown models get the right field names
+const ModelSchema = {
+  all() { return LS.get('modelSchema', {}) || {}; },
+  get(id) { return this.all()[id] || null; },
+  set(id, sc) { const a = this.all(); delete a[id]; a[id] = sc; const k = Object.keys(a); if (k.length > 60) delete a[k[0]]; LS.set('modelSchema', a); },
+  fromOpenAPI(doc) {
+    const S = doc?.components?.schemas || {}; let inp = S.Input;
+    if (!inp) for (const p of Object.values(doc?.paths || {})) { const ref = p?.post?.requestBody?.content?.['application/json']?.schema?.$ref; if (ref) { inp = S[ref.split('/').pop()]; break; } }
+    if (!inp) inp = Object.entries(S).find(([k]) => /Input$/.test(k))?.[1];
+    if (!inp?.properties) return null;
+    const res = v => { const r = v?.$ref || v?.allOf?.find(x => x.$ref)?.$ref || v?.anyOf?.find(x => x.$ref)?.$ref; return r ? { ...S[r.split('/').pop()], ...v } : v; };
+    const p = {}; for (const [k, v] of Object.entries(inp.properties)) { const x = res(v); p[k] = { type: x.type || x.anyOf?.find(y => y.type && y.type !== 'null')?.type, enum: x.enum, min: x.minimum, max: x.maximum, def: x.default }; }
+    return { p, r: inp.required || [] };
+  }
+};
+
+// map one description of a job onto whatever field names a model's schema uses
+function mapInput(sc, task, o) {
+  const P = sc?.p || {}, has = k => k in P, first = ks => ks.find(has), i = {};
+  const put = (ks, v) => { const k = first(ks); if (!k || v == null || k in i) return; i[k] = P[k].type === 'array' ? [v] : v; };
+  const nums = e => (e || []).filter(x => !isNaN(parseFloat(x)));
+  put(['prompt', 'text', 'instruction', 'text_prompt', 'caption'], o.prompt || (task === 'vary' ? 'A fresh variation of this image: same subject, style and palette, with a different composition and details.' : null));
+  if (task === 'v2v') {
+    put(['video', 'video_url', 'input_video', 'source_video', 'video_path'], o.video);
+    put(['reference_image', 'reference_images', 'reference_image_urls', 'ref_image', 'style_image', 'image_urls', 'image', 'image_url'], o.image);
+  } else {
+    put(['image', 'image_url', 'input_image', 'start_image', 'start_image_url', 'first_frame_image', 'first_frame', 'init_image', 'image_input', 'image_urls', 'input_images', 'images', 'img'], o.image);
+    put(['video', 'video_url', 'input_video'], o.video);
+  }
+  put(['end_image', 'end_image_url', 'last_frame_image', 'last_frame', 'last_image', 'tail_image_url', 'end_frame'], o.end);
+  put(['audio', 'audio_url', 'audio_file', 'input_audio', 'file'], o.audio);
+  const w = o.w || 1024, h = o.h || 1024;
+  if (has('aspect_ratio') && /^(gen|t2v)$/.test(task)) {
+    const e = (P.aspect_ratio.enum || []).filter(x => /^\d+:\d+$/.test(x)), r = Math.log(w / h);
+    i.aspect_ratio = e.length ? e.reduce((b, x) => { const [a, c] = x.split(':'), [d, f] = b.split(':'); return Math.abs(Math.log(a / c) - r) < Math.abs(Math.log(d / f) - r) ? x : b; }) : Fal.ar(w, h);
+  } else if (task === 'gen' && has('width') && has('height') && P.width.type !== 'string') { const s = sz64(w, h); i.width = s.width; i.height = s.height; }
+  if (o.seconds && /^(i2v|t2v|kf)$/.test(task)) {
+    const k = first(['duration', 'seconds', 'duration_seconds', 'length']);
+    if (k) {
+      const d = P[k], n = nums(d.enum); let v = Math.round(o.seconds);
+      if (n.length) v = n.reduce((b, x) => Math.abs(parseFloat(x) - v) < Math.abs(parseFloat(b) - v) ? x : b);
+      else { if (d.min != null) v = Math.max(v, d.min); if (d.max != null) v = Math.min(v, d.max); if (d.type === 'string') v = String(v); }
+      i[k] = v;
+    }
+  }
+  if (has('num_outputs')) i.num_outputs = 1; if (has('num_images')) i.num_images = 1;
+  return i;
+}
+
+// ===== find any fal or Replicate model and pin it to a task =====
+const MS_CAT = { gen: 'text-to-image', edit: 'image-to-image', vary: 'image-to-image', i2v: 'image-to-video', kf: 'image-to-video', t2v: 'text-to-video', v2v: 'video-to-video', up: 'image-to-image', fill: 'image-to-image', cut: 'image-to-image', live: 'image-to-image', stt: 'speech-to-text' };
+const MS_WORDS = { gen: 'text to image', edit: 'image editing', vary: 'image variation', i2v: 'image to video', kf: 'start end frame video', t2v: 'text to video', v2v: 'video editing', up: 'upscale', fill: 'inpainting', cut: 'background removal', live: 'image to image', stt: 'speech to text' };
+const ModelSearch = {
+  seq: 0,
+  open(task, done) {
+    const name = (FAL_TASKS.find(t => t[0] === task) || [task, task])[1];
+    let src = LS.get('msSrc', 'both');
+    UI.modal(`<h2>${esc(name)}</h2>
+      <div class="msq"><input id="msq" autocomplete="off" placeholder="Search models"><div class="seg" id="mssrc">${[['fal', 'fal'], ['rep', 'Replicate'], ['both', 'Both']].map(([k, t]) => `<button data-s="${k}" class="${src === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      <div id="msl" class="mslist"></div>
+      <div class="btns"><button class="btn" id="msback">Back</button></div>`, c => {
+      const q = $('#msq', c), go = () => this.find(task, q.value.trim(), src, $('#msl', c), done);
+      let t; q.oninput = () => { clearTimeout(t); t = setTimeout(go, 320); };
+      q.onkeydown = e => { if (e.key === 'Enter') { clearTimeout(t); go(); } };
+      c.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { src = b.dataset.s; LS.set('msSrc', src); c.querySelectorAll('[data-s]').forEach(x => x.classList.toggle('on', x === b)); go(); });
+      $('#msback', c).onclick = () => done();
+      go(); setTimeout(() => q.focus(), 30);
+    });
+  },
+  async find(task, q, src, list, done) {
+    const n = ++this.seq, cur = Settings.picks()[task] || '';
+    list.innerHTML = `<div class="msnote">Searching…</div>`;
+    const jobs = [];
+    if (src !== 'rep') jobs.push(this.fal(task, q).catch(e => ({ err: 'fal: ' + (e.message || e) })));
+    if (src !== 'fal') jobs.push(this.rep(task, q).catch(e => ({ err: e.rep ? e.message : 'Replicate: ' + (e.message || e) })));
+    const res = await Promise.all(jobs); if (n !== this.seq) return;
+    const rows = [], errs = [];
+    if (/^[\w.-]+\/[\w./:-]+$/.test(q)) {
+      if (src !== 'rep') rows.push({ id: q, name: 'Use this fal id', sub: q, pv: 'fal' });
+      if (src !== 'fal') rows.push({ id: 'replicate:' + q, name: 'Use this Replicate id', sub: q, pv: 'R' });
+    }
+    for (const r of res) if (r.err) errs.push(r.err); else rows.push(...r);
+    const seen = new Set(), uniq = rows.filter(r => !seen.has(r.id) && seen.add(r.id));
+    list.innerHTML = uniq.map((r, k) => `<button class="msr ${r.id === cur ? 'on' : ''}" data-i="${k}">${r.img && /^https:/.test(r.img) ? `<img src="${esc(r.img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : `<span class="msi"></span>`}<span class="mst"><b>${esc(r.name)}</b><span>${esc(r.sub)}</span></span><em>${r.pv}</em></button>`).join('')
+      + errs.map(e => `<div class="msnote">${esc(e)}</div>`).join('') + (uniq.length || errs.length ? '' : `<div class="msnote">No models found</div>`);
+    list.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => {
+      const r = uniq[+b.dataset.i], p = Settings.picks(); p[task] = r.id; LS.set('falPick', p);
+      if (r.sc) ModelSchema.set(r.id, r.sc);
+      else if (r.pv === 'fal' && !FAL_FAMILY.test(r.id)) this.falSchema(r.id).catch(() => {});
+      else if (r.pv === 'R') Rep.schema(r.id.slice(10)).catch(() => {});
+      UI.toast('Using ' + r.name + ' for ' + ((FAL_TASKS.find(t => t[0] === task) || [])[1] || task).toLowerCase());
+      done();
+    });
+  },
+  async falGet(qs) {
+    const h = Settings.get('falKey') ? { Authorization: 'Key ' + Settings.get('falKey') } : {};
+    let r = null; try { r = await fetch('https://api.fal.ai/v1/models?' + qs, { headers: h }); } catch {}
+    if (!r) { const b = Rep.base(); if (!b) throw new Error('search is unreachable from this browser'); r = await fetch(b + '/fal/v1/models?' + qs, { headers: h }); }
+    if (!r.ok) throw new Error('search failed (' + r.status + ')'); return r.json();
+  },
+  async fal(task, q) {
+    const P = new URLSearchParams({ limit: '24' }); if (q) P.set('q', q); if (MS_CAT[task]) P.set('category', MS_CAT[task]);
+    let j = await this.falGet(P.toString());
+    if (q && !(j.models || []).length) { P.delete('category'); j = await this.falGet(P.toString()); }
+    return (j.models || []).filter(m => m.endpoint_id && m.metadata?.status !== 'deprecated').map(m => ({ id: m.endpoint_id, name: m.metadata?.display_name || m.endpoint_id, sub: m.endpoint_id, img: m.metadata?.thumbnail_url, pv: 'fal' }));
+  },
+  async falSchema(id) {
+    let j = await this.falGet(new URLSearchParams({ endpoint_id: id, expand: 'openapi-3.0' }).toString());
+    let m = (j.models || []).find(x => x.endpoint_id === id);
+    if (!m) { j = await this.falGet(new URLSearchParams({ q: id, limit: '5', expand: 'openapi-3.0' }).toString()); m = (j.models || []).find(x => x.endpoint_id === id); }
+    const sc = m && ModelSchema.fromOpenAPI(m.openapi); if (sc) ModelSchema.set(id, sc); return sc;
+  },
+  async rep(task, q) {
+    const j = await Rep.api('/search?' + new URLSearchParams({ query: q || MS_WORDS[task] || task, limit: '24' }));
+    const ms = j.models || j.results || [];
+    return ms.map(x => x.model || x).filter(m => m.owner && m.name).map(m => ({ id: 'replicate:' + m.owner + '/' + m.name, name: m.name, sub: m.owner + '/' + m.name + (m.run_count ? ' · ' + fmtRuns(m.run_count) + ' runs' : ''), img: m.cover_image_url, pv: 'R' }));
+  }
+};
+const fmtRuns = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
+
 // ---- 07-tiers.js ----
 // ===== generation quality: Fast / Standard / Best, plus a per-task model pick =====
-const FAL_TASKS = [['gen', 'Generate'], ['edit', 'Edit'], ['vary', 'Variations'], ['i2v', 'Animate'], ['t2v', 'Text to video'], ['up', 'Upscale'], ['fill', 'Fill and expand'], ['cut', 'Cut out'], ['live', 'Live render'], ['stt', 'Speech to text']];
+const FAL_TASKS = [['gen', 'Generate'], ['edit', 'Edit'], ['vary', 'Variations'], ['i2v', 'Animate'], ['t2v', 'Text to video'], ['v2v', 'Video edit'], ['kf', 'Start and end frame'], ['up', 'Upscale'], ['fill', 'Fill and expand'], ['cut', 'Cut out'], ['live', 'Live render'], ['stt', 'Speech to text']];
 const FAL_KNOWN = {
-  gen: ['fal-ai/flux-2/klein/4b', 'fal-ai/flux/schnell', 'fal-ai/nano-banana-2', 'fal-ai/nano-banana-pro', 'openai/gpt-image-2'],
-  edit: ['fal-ai/flux-2-pro/edit', 'fal-ai/flux-pro/kontext', 'fal-ai/nano-banana-2/edit', 'fal-ai/nano-banana-pro/edit', 'openai/gpt-image-2/edit'],
-  vary: ['fal-ai/flux/dev/redux', 'fal-ai/nano-banana-2/edit', 'openai/gpt-image-2/edit'],
-  i2v: ['bytedance/seedance-2.0/fast/image-to-video', 'bytedance/seedance-2.0/image-to-video', 'fal-ai/kling-video/v2.1/standard/image-to-video', 'fal-ai/kling-video/v3/pro/image-to-video', 'kling/v4/image-to-video'],
+  gen: ['fal-ai/flux-2/klein/4b', 'fal-ai/flux/schnell', 'google/nano-banana-2.1', 'fal-ai/nano-banana-2', 'fal-ai/nano-banana-pro', 'openai/gpt-image-2.5/sunburst/text-to-image', 'openai/gpt-image-2'],
+  edit: ['fal-ai/flux-2-pro/edit', 'fal-ai/flux-pro/kontext', 'google/nano-banana-2.1/edit', 'fal-ai/nano-banana-2/edit', 'fal-ai/nano-banana-pro/edit', 'openai/gpt-image-2.5/sunburst/edit', 'openai/gpt-image-2/edit'],
+  vary: ['fal-ai/flux/dev/redux', 'google/nano-banana-2.1/edit', 'openai/gpt-image-2.5/sunburst/edit'],
+  i2v: ['bytedance/seedance-2.0/fast/image-to-video', 'bytedance/seedance-2.0/image-to-video', 'bytedance/seedance-2.5/image-to-video', 'fal-ai/kling-video/o3/pro/image-to-video', 'fal-ai/kling-video/v2.1/standard/image-to-video', 'fal-ai/kling-video/v3/pro/image-to-video', 'kling/v4/image-to-video'],
+  v2v: ['fal-ai/kling-video/o3/pro/video-to-video/edit', 'alibaba/happy-horse/video-edit', 'xai/grok-imagine-video/edit-video'],
+  kf: ['fal-ai/kling-video/o3/pro/image-to-video', 'bytedance/seedance-2.5/image-to-video'],
   t2v: ['bytedance/seedance-2.0/fast/text-to-video', 'fal-ai/kling-video/v3/pro/text-to-video'],
   up: ['fal-ai/clarity-upscaler'], fill: ['fal-ai/flux-pro/v1/fill'], cut: ['fal-ai/birefnet/v2'], live: ['fal-ai/fast-lightning-sdxl/image-to-image'], stt: ['fal-ai/wizper']
 };
+// models whose inputs Fal.build already knows; anything else found by search is mapped from its schema
+const FAL_FAMILY = /nano-banana|gpt-image|redux|seedream|qwen-image|flux|seedance|kling|happy-horse|grok-imagine|birefnet|clarity|wizper|sdxl|ffmpeg|workflow-utilities/;
+const FAL_ENDFRAME = /o3\/pro\/image-to-video|seedance-2\.5|end_image|replicate:/;
+const FAL_MERGE = 'fal-ai/ffmpeg-api/merge-videos';
 const TIER_NAMES = { fast: 'Fast', standard: 'Standard', best: 'Best' };
 const Tiers = {
   // three bars, filled up to the tier
@@ -2996,19 +3240,18 @@ const Tiers = {
   },
   // one row per task: follow the tier, or pin a model
   models() {
-    const picks = Settings.picks(), short = m => m.replace(/^(fal-ai|bytedance|openai)\//, '');
+    const picks = Settings.picks(), short = m => m.startsWith('replicate:') ? 'Replicate · ' + m.slice(10) : m.replace(/^(fal-ai|bytedance|openai|google|alibaba|xai)\//, '');
     const row = ([k, name]) => {
       const cur = picks[k] || '', opts = [...new Set([...FAL_KNOWN[k] || [], cur].filter(Boolean))];
       const tierModel = FAL_TIERS[Settings.tier()][k] || FAL_DEFAULTS[k];
-      return `<div class="fld mrow"><label>${name}</label><select data-m="${k}"><option value="">${esc(short(tierModel))}${FAL_TIERS.fast[k] ? ' (tier)' : ''}</option>${opts.map(m => `<option value="${esc(m)}" ${cur === m ? 'selected' : ''}>${esc(short(m))}</option>`).join('')}<option value="*">Other…</option></select></div>`;
+      return `<div class="fld mrow"><label>${name}</label><select data-m="${k}"><option value="">${esc(short(tierModel))}${FAL_TIERS.fast[k] ? ' (tier)' : ''}</option>${opts.map(m => `<option value="${esc(m)}" ${cur === m ? 'selected' : ''}>${esc(short(m))}</option>`).join('')}<option value="*">Search…</option></select></div>`;
     };
     UI.modal(`<h2>Models</h2>${this.seg('mtier')}<div class="mgrid">${FAL_TASKS.map(row).join('')}</div><div class="btns"><button class="btn" id="mreset">Reset</button><button class="btn pri" id="mdone">Done</button></div>`, c => {
       this.bind(c);
       c.querySelectorAll('[data-tier]').forEach(b => { const f = b.onclick; b.onclick = e => { f(e); this.save(c); this.models(); }; });
       c.querySelectorAll('[data-m]').forEach(el => el.onchange = async () => {
         if (el.value !== '*') return;
-        const r = await UI.ask({ title: 'fal.ai model id', placeholder: 'fal-ai/…', ok: 'Use' }); const v = r?.text?.trim();
-        const p = Settings.picks(); if (v) p[el.dataset.m] = v; LS.set('falPick', p); this.models();
+        this.save(c); ModelSearch.open(el.dataset.m, () => this.models());
       });
       $('#mreset', c).onclick = () => { LS.set('falPick', {}); this.models(); };
       $('#mdone', c).onclick = () => { this.save(c); UI.closeModal(); };
@@ -3025,29 +3268,42 @@ Object.assign(Fal, {
     const T = o.tier || Settings.tier(), i = {}, img = o.image, w = o.w || 1024, h = o.h || 1024;
     if (o.prompt) i.prompt = o.prompt;
     if (['gen', 'edit', 'vary'].includes(task)) {
-      if (/nano-banana/.test(m)) { if (task === 'gen') i.aspect_ratio = this.ar(w, h); i.resolution = T === 'best' ? '2K' : T === 'fast' ? '0.5K' : '1K'; i.num_images = 1; if (img) i.image_urls = [img]; }
+      if (/nano-banana/.test(m)) { if (task === 'gen') i.aspect_ratio = this.ar(w, h); i.resolution = T === 'best' ? '2K' : T === 'fast' && /nano-banana-2(\/|$)/.test(m) ? '0.5K' : '1K'; i.num_images = 1; if (img) i.image_urls = [img]; }
       else if (/gpt-image/.test(m)) { if (task === 'gen') i.image_size = this.gptSize(w, h, T === 'best'); i.quality = T === 'best' ? 'high' : T === 'fast' ? 'low' : 'medium'; i.num_images = 1; if (img) i.image_urls = [img]; }
       else if (/redux/.test(m)) { delete i.prompt; i.image_url = img; i.image_size = sz64(w, h); i.num_images = 1; }
       else if (/seedream|qwen-image-edit|flux-2|image_urls/.test(m)) { if (img) i.image_urls = [img]; if (task === 'gen') i.image_size = sz64(w, h); }
       else { if (img) i.image_url = img; if (task === 'gen') { i.image_size = sz64(w, h); i.num_images = 1; i.enable_safety_checker = true; } }
       if (task === 'vary' && !/redux/.test(m)) i.prompt = 'A fresh variation of this image: same subject, style and palette, with a different composition and details.';
-    } else if (task === 'i2v' || task === 't2v') {
-      const var_ = w >= h ? '16:9' : '9:16';
-      if (/seedance/.test(m)) { if (img) i.image_url = img; i.resolution = /fast/.test(m) ? (T === 'fast' ? '480p' : '720p') : '1080p'; i.duration = '5'; i.generate_audio = false; if (task === 't2v') i.aspect_ratio = var_; }
-      else if (/kling/.test(m)) { if (img) { if (/v3|kling\/v4/.test(m)) i.start_image_url = img; else i.image_url = img; } i.duration = '5'; if (task === 't2v') i.aspect_ratio = var_; }
-      else { if (img) i.image_url = img; if (task === 't2v') i.aspect_ratio = var_; }
+    } else if (task === 'v2v') {
+      const ref = img;
+      i.video_url = o.video;
+      if (/kling/.test(m)) { i.prompt = ref ? `Edit @Video1 so every frame matches the look of @Image1. ${o.prompt || ''} Keep the motion, timing and camera of @Video1 exactly.` : o.prompt; if (ref) i.image_urls = [ref]; i.keep_audio = true; }
+      else if (/happy-horse/.test(m)) { if (ref) { i.reference_image_urls = [ref]; i.prompt = `Match the look of @Image1. ${o.prompt || ''}`; } i.resolution = T === 'best' ? '1080p' : '720p'; }
+      else if (/grok/.test(m)) i.resolution = '720p';
+      else if (ref) i.image_url = ref;
+    } else if (task === 'kf' || task === 'i2v' || task === 't2v') {
+      const var_ = w >= h ? '16:9' : '9:16', sec = Math.round(o.seconds || 5);
+      const end = task === 'kf' ? o.end : null;
+      if (/kling-video\/o3/.test(m)) { if (img) i.image_url = img; if (end) i.end_image_url = end; i.duration = String(clamp(sec, 3, 15)); i.generate_audio = false; if (task === 't2v') i.aspect_ratio = var_; }
+      else if (/seedance-2\.5/.test(m)) { if (img) i.image_url = img; if (end) i.end_image_url = end; i.duration = String(clamp(sec, 4, 30)); i.resolution = T === 'best' ? '1080p' : '720p'; i.generate_audio = false; if (task === 't2v') i.aspect_ratio = var_; }
+      else if (/seedance/.test(m)) { if (img) i.image_url = img; if (end) i.end_image_url = end; i.resolution = /fast/.test(m) ? (T === 'fast' ? '480p' : '720p') : '1080p'; i.duration = sec > 7 ? '10' : '5'; i.generate_audio = false; if (task === 't2v') i.aspect_ratio = var_; }
+      else if (/kling/.test(m)) { if (img) { if (/v3|kling\/v4/.test(m)) i.start_image_url = img; else i.image_url = img; } if (end) i.end_image_url = end; i.duration = sec > 7 ? '10' : '5'; if (task === 't2v') i.aspect_ratio = var_; }
+      else { if (img) i.image_url = img; if (end) i.end_image_url = end; if (task === 't2v') i.aspect_ratio = var_; }
     } else { if (img) i.image_url = img; }
     return i;
   },
   // run a task with the chosen model; on a schema mismatch, retry once with the bare minimum
   async go(task, o, opts) {
     const m = o.model || Settings.fal(task);
-    try { return await this.run(m, this.build(task, m, o), opts); }
+    if (m.startsWith('replicate:')) return Rep.go(task, m.slice(10), o, opts);
+    const sc = !FAL_FAMILY.test(m) && ModelSchema.get(m);
+    try { return await this.run(m, sc ? mapInput(sc, task, o) : this.build(task, m, o), opts); }
     catch (e) {
       if (e?.status === 404 && FAL_DEFAULTS[task] && m !== FAL_DEFAULTS[task]) { UI.toast(`${m.split('/').slice(-2).join('/')} isn't on fal.ai, used the default`, true); return this.go(task, { ...o, model: FAL_DEFAULTS[task] }, opts); }
       if (e?.status !== 422) throw e;
       const min = {}; if (o.prompt || task === 'vary') min.prompt = this.build(task, m, o).prompt || o.prompt;
       if (o.image) { if (/image_urls|nano-banana|gpt-image/.test(JSON.stringify(e.message)) || /nano-banana|gpt-image/.test(m)) min.image_urls = [o.image]; else min.image_url = o.image; }
+      if (o.video) min.video_url = o.video; if (o.end) min.end_image_url = o.end;
       return this.run(m, min, opts);
     }
   }
@@ -3984,6 +4240,338 @@ const Lab = {
 };
 addEventListener('keydown', e => { if (e.key === 'Escape' && Lab.on) Lab.close(); });
 
+// ---- 08-ydirector.js ----
+// ===== Director: a generative video editor. Pause, say what should change, and every edit becomes a branch =====
+IC.film = '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>';
+IC.branch = '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M18 11c0 4-6 3-12 6"/>';
+const FPS = 24;
+const DIR_SYS = `You turn a director's spoken note about a paused video frame into a model request. Decide:
+- "look": the change is about how things look (colour, light, style, weather, time of day, costume, props, set dressing, a character's appearance, adding or removing a static thing). It is done by editing this frame as an image and then carrying that look through the shot.
+- "flow": the change is about what happens or how it moves (an action, blocking, a character entering or leaving, camera move, pacing, what happens next).
+For flow, set "rejoin" true when the note changes only a short moment and the shot should then carry on as before (e.g. "she waves here"), false when it changes what happens from here on (e.g. "then he runs off").
+"prompt" is the instruction for the model in plain words, specific and visual; for flow, describe the motion and the camera from this frame. "seconds" is how long the new motion should run (3 to 10, default 5).
+Reply with only JSON: {"kind":"look"|"flow","prompt":"...","rejoin":true|false,"seconds":5,"label":"two to four words"}`;
+
+const Director = {
+  s: null, el: null, v: null, T: 0, playing: false, drafts: null, jobs: new Map(), thumbs: new Map(), durs: new Map(),
+  // ---- the branch tree lives on the video shape ----
+  tree() { return this.s.dir; },
+  node(id = this.tree().cur) { return this.tree().nodes.find(n => n.id === id); },
+  len(n = this.node()) { return n.segs.reduce((a, g) => a + (g.o - g.i), 0); },
+  segAt(T, n = this.node()) { let t = 0; for (let k = 0; k < n.segs.length; k++) { const g = n.segs[k], d = g.o - g.i; if (T < t + d || k === n.segs.length - 1) return { k, g, t0: t, local: g.i + clamp(T - t, 0, d) }; t += d; } },
+  src(a) { return D.assets.get(a)?.src || ''; },
+  async dur(a) {
+    if (this.durs.has(a)) return this.durs.get(a);
+    const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true; v.src = this.src(a);
+    let d = await new Promise(res => { v.onloadedmetadata = () => res(v.duration); v.onerror = () => res(5); setTimeout(() => res(5), 8000); });
+    if (d === Infinity) { // recorded webm has no duration until it is read to the end
+      v.currentTime = 1e7;
+      d = await new Promise(res => { const f = () => isFinite(v.duration) && res(v.duration); v.ondurationchange = f; v.ontimeupdate = f; setTimeout(() => res(5), 5000); });
+    }
+    const out = isFinite(d) && d > 0 ? d : 5; this.durs.set(a, out); return out;
+  },
+  async open(s) {
+    if (!s || s.type !== 'video' || !s.asset) { UI.toast('Select a video to direct', true); return; }
+    if (!Settings.need('falKey')) return;
+    this.s = s;
+    if (!s.dir) { const d = await this.dur(s.asset); TT.withLive(() => { D.update(s.id, { dir: { cur: 'n0', nodes: [{ id: 'n0', parent: null, at: 0, segs: [{ a: s.asset, i: 0, o: d }], label: 'Original', kind: 'root', t: Date.now() }] } }); H.commit(); }); this.s = D.get(s.id); }
+    this.T = 0; this.drafts = null; this.mount(); this.load(0); this.renderTL(); this.thumbStrip();
+  },
+  close() {
+    if (!this.el) return; this.pause();
+    const n = this.node();
+    if (n.segs.length === 1 && n.segs[0].a !== this.s.asset) TT.withLive(() => { D.update(this.s.id, { asset: n.segs[0].a }); H.commit(); Embeds.sync(); });
+    removeEventListener('keydown', this.kd, true); removeEventListener('resize', this.rs); this.el.remove(); this.el = null; this.v = null; this.s = null;
+  },
+  mount() {
+    this.el?.remove();
+    const el = this.el = document.createElement('div'); el.id = 'dir';
+    el.innerHTML = `<div class="dstage"><div class="dbox"><video id="dv" playsinline preload="auto"></video><img id="dlook" hidden><div id="dbusy" hidden></div></div></div>
+      <div id="dlookbar" hidden></div>
+      <div class="dcmd"><button class="ib" id="dplay" title="Play (Space)">${icon('play')}</button><input id="dq" placeholder="Pause anywhere, then say or type a change" autocomplete="off"><button class="ib" id="dmic" title="Speak">${icon('mic')}</button><button class="ib" id="dgo" title="Make it">${icon('send')}</button><span id="dtime"></span><button class="ib" id="dexp" title="Put this version on the board">${icon('download')}</button><button class="ib" id="dx" title="Close (Esc)">${icon('x')}</button></div>
+      <canvas id="dtl"></canvas>`;
+    document.body.appendChild(el);
+    this.v = $('#dv'); this.v.muted = false;
+    this.v.ontimeupdate = () => {}; this.v.onended = () => this.next(); this.v.onloadedmetadata = () => this.fit();
+    $('#dplay').onclick = () => this.toggle(); $('#dx').onclick = () => this.close();
+    $('#dgo').onclick = () => this.command($('#dq').value); $('#dexp').onclick = () => this.export();
+    $('#dmic').onclick = () => { this.pause(); Voice.dictateInto($('#dq')); };
+    $('#dq').onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); const t = e.target.value; e.target.blur(); this.command(t); }
+      else if (e.key === 'Escape') e.target.blur();
+      else if (!e.target.value && /^Arrow/.test(e.key)) { e.target.blur(); this.key(e); return; } // empty box: arrows still scrub
+      e.stopPropagation();
+    };
+    $('#dq').onfocus = () => this.pause();
+    const tl = $('#dtl'); tl.onpointerdown = e => this.tlDown(e);
+    this.kd = e => this.key(e); addEventListener('keydown', this.kd, true);
+    addEventListener('resize', this.rs = () => { if (this.el) { this.fit(); this.renderTL(); } });
+  },
+  // the picture as big as the stage allows
+  fit() {
+    const st = this.el?.querySelector('.dstage'), v = this.v; if (!st || !v?.videoWidth) return;
+    const r = v.videoWidth / v.videoHeight, w = Math.min(st.clientWidth, st.clientHeight * r), b = this.el.querySelector('.dbox');
+    b.style.width = w + 'px'; b.style.height = w / r + 'px';
+  },
+  // ---- playback across a branch's segments ----
+  async load(T, play) {
+    const n = this.node(); T = clamp(T, 0, Math.max(0, this.len(n) - 1 / FPS)); this.T = T;
+    const p = this.segAt(T, n), v = this.v; if (!v) return;
+    const want = this.src(p.g.a);
+    if (v._a !== p.g.a) { v._a = p.g.a; v.src = want; await new Promise(r => { v.onloadeddata = r; setTimeout(r, 4000); }); }
+    try { v.currentTime = p.local; } catch {}
+    this.seg = p; this.renderTL();
+    if (play) this.play();
+  },
+  play() {
+    if (!this.v || this.drafts) return; this.playing = true; this.v.play().catch(() => {}); $('#dplay').innerHTML = icon('pause');
+    const tick = () => {
+      if (!this.playing || !this.v) return;
+      const p = this.seg, v = this.v;
+      this.T = p.t0 + (v.currentTime - p.g.i);
+      if (v.currentTime >= p.g.o - .02) { this.next(); return; }
+      this.renderTL(); this.raf = requestAnimationFrame(tick);
+    };
+    cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(tick);
+  },
+  next() {
+    const n = this.node(), p = this.seg;
+    if (p && p.k < n.segs.length - 1) this.load(p.t0 + (p.g.o - p.g.i) + 1e-3, true);
+    else { this.pause(); this.load(this.len(n) - 1 / FPS); }
+  },
+  pause() { this.playing = false; cancelAnimationFrame(this.raf); try { this.v?.pause(); } catch {} const b = $('#dplay'); if (b) b.innerHTML = icon('play'); },
+  toggle() { this.playing ? this.pause() : (this.T >= this.len() - .05 ? this.load(0, true) : this.play()); },
+  step(dt) { this.pause(); const t = this.T + dt; clearTimeout(this.lt); this.T = clamp(t, 0, this.len()); this.renderTL(); const p = this.segAt(this.T); if (p.g.a === this.v._a) { this.seg = p; try { this.v.currentTime = p.local; } catch {} } else this.lt = setTimeout(() => this.load(this.T), 30); },
+  key(e) {
+    if (!this.el) return;
+    if (document.activeElement === $('#dq')) return;
+    if ($('#modal') && !$('#modal').hidden) return;
+    const k = e.key; let used = true;
+    if (k === 'ArrowRight' || k === 'ArrowLeft') this.step((k === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 1 / FPS) * (e.repeat && !e.shiftKey ? 2 : 1));
+    else if (k === 'ArrowUp' || k === 'ArrowDown') this.lane(k === 'ArrowUp' ? -1 : 1);
+    else if (k === ' ') this.toggle();
+    else if (k === 'Escape') { if (this.drafts) this.dropLook(); else this.close(); }
+    else if (k === 'Enter') { if (this.drafts) this.applyLook(); else $('#dq').focus(); }
+    else if (k === 'Home') this.load(0); else if (k === 'End') this.load(this.len() - 1 / FPS);
+    else if (k.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) { this.pause(); $('#dq').focus(); used = false; }
+    else used = false;
+    if (used) { e.preventDefault(); e.stopPropagation(); }
+  },
+  // ---- branches ----
+  order() { const N = this.tree().nodes, out = []; const walk = id => { out.push(id); N.filter(n => n.parent === id).sort((a, b) => a.t - b.t).forEach(c => walk(c.id)); }; walk('n0'); return out; },
+  lane(d) { const o = this.order(), i = o.indexOf(this.tree().cur); const j = clamp(i + d, 0, o.length - 1); if (j !== i) this.go(o[j]); },
+  go(id, T = this.T) { if (this.drafts) this.dropLook(); TT.withLive(() => { const dir = { ...this.tree(), cur: id }; D.update(this.s.id, { dir }); }); this.s = D.get(this.s.id); this.v._a = null; this.load(T); this.thumbStrip(); },
+  addNode(parent, at, segs, kind, label) {
+    const id = 'n' + uid().slice(0, 7);
+    TT.withLive(() => { const t = this.tree(), dir = { cur: id, nodes: [...t.nodes, { id, parent, at, segs, kind, label, t: Date.now() }] }; D.update(this.s.id, { dir }); H.commit(); });
+    this.s = D.get(this.s.id); return id;
+  },
+  // ---- the frame under the playhead ----
+  frame(max = 1280) {
+    const v = this.v, k = Math.min(1, max / Math.max(v.videoWidth || 1, v.videoHeight || 1));
+    const c = document.createElement('canvas'); c.width = Math.round((v.videoWidth || 1280) * k); c.height = Math.round((v.videoHeight || 720) * k);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); return { url: c.toDataURL('image/jpeg', .92), w: c.width, h: c.height };
+  },
+  async frameAt(a, t, max = 1280) {
+    const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = this.src(a);
+    await new Promise(r => { v.onloadeddata = r; setTimeout(r, 5000); }); v.currentTime = t; await new Promise(r => { v.onseeked = r; setTimeout(r, 3000); });
+    const k = Math.min(1, max / Math.max(v.videoWidth || 1, v.videoHeight || 1)), c = document.createElement('canvas'); c.width = Math.round((v.videoWidth || 1280) * k); c.height = Math.round((v.videoHeight || 720) * k);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .9);
+  },
+  // ---- one command: look or flow ----
+  async command(text) {
+    text = String(text || '').trim(); if (!text) return; $('#dq').value = ''; this.pause();
+    if (this.drafts) return this.lookAgain(text);
+    let plan = { kind: /\b(colou?r|light|lit|style|look|tone|night|day|sunset|rain|snow|fog|wear|wearing|shirt|dress|hair|paint|texture|background|sky|filter|grade)\b/i.test(text) ? 'look' : 'flow', prompt: text, rejoin: false, seconds: 5, label: text.split(/\s+/).slice(0, 4).join(' ') };
+    if (Settings.get('anthropicKey')) {
+      try {
+        const f = this.frame(640);
+        const raw = await Claude.text(`Director's note at ${this.T.toFixed(1)} s of a ${this.len().toFixed(1)} s shot: "${text}"`, { system: DIR_SYS, model: 'claude-haiku-5-5', effort: 'low', maxTokens: 700, images: [f.url] });
+        const j = JSON.parse((raw.match(/\{[\s\S]*\}/) || ['{}'])[0]); if (j.kind === 'look' || j.kind === 'flow') plan = { ...plan, ...j, seconds: clamp(+j.seconds || 5, 3, 10) };
+      } catch (e) { console.warn(e); }
+    }
+    plan.note = text;
+    return plan.kind === 'look' ? this.look(plan) : this.flow(plan);
+  },
+  // look: edit this frame as an image, as many times as wanted, then carry it through the shot
+  async look(plan) {
+    const f = this.frame();
+    this.drafts = { base: f, list: [], i: -1, plan, T: this.T, node: this.tree().cur };
+    await this.lookAgain(plan.prompt, true);
+  },
+  async lookAgain(prompt, first) {
+    const d = this.drafts; if (!d) return;
+    const from = first || d.i < 0 ? d.base.url : d.list[d.i].url;
+    this.busy('Editing the frame');
+    try {
+      const out = await Fal.go('edit', { prompt, image: from, w: d.base.w, h: d.base.h });
+      const url = await Fal.toData(Fal.url(out)); if (!url) throw new Error('no image returned');
+      d.list = d.list.slice(0, d.i + 1); d.list.push({ url, prompt }); d.i = d.list.length - 1; d.plan.prompt = first ? prompt : d.plan.prompt + '; ' + prompt;
+    } catch (e) { UI.toast(Fal.msg(e), true); if (first && !d.list.length) this.drafts = null; }
+    finally { this.busy(''); }
+    this.lookUI();
+  },
+  lookUI() {
+    const d = this.drafts, img = $('#dlook'), bar = $('#dlookbar');
+    if (!d || !d.list.length) { img.hidden = true; bar.hidden = true; return; }
+    img.src = d.list[d.i].url; img.hidden = false; bar.hidden = false;
+    bar.innerHTML = `<button class="ib" id="dlp" title="Before" ${d.i < 0 ? 'disabled' : ''}>${icon('undo')}</button><span class="ddots">${['', ...d.list].map((_, k) => `<i class="${k - 1 === d.i ? 'on' : ''}" data-v="${k - 1}"></i>`).join('')}</span><button class="ib" id="dln" title="After" ${d.i >= d.list.length - 1 ? 'disabled' : ''}>${icon('redo')}</button><button class="btn" id="dldrop">Drop</button><button class="btn pri" id="dlok">${icon('film')}<span>Apply to shot</span></button>`;
+    const show = i => { d.i = i; if (i < 0) { img.src = d.base.url; } this.lookUI(); };
+    $('#dlp').onclick = () => show(d.i - 1); $('#dln').onclick = () => show(d.i + 1);
+    bar.querySelectorAll('[data-v]').forEach(b => b.onclick = () => show(+b.dataset.v));
+    $('#dldrop').onclick = () => this.dropLook(); $('#dlok').onclick = () => this.applyLook();
+    if (d.i < 0) img.src = d.base.url;
+  },
+  dropLook() { this.drafts = null; $('#dlook').hidden = true; $('#dlookbar').hidden = true; },
+  async applyLook() {
+    const d = this.drafts; if (!d || d.i < 0) return this.dropLook();
+    const ref = d.list[d.i].url, parent = this.node(d.node), p = this.segAt(d.T, parent);
+    this.dropLook();
+    const job = this.pending(parent.id, p.t0, 'look', d.plan.label || d.plan.note);
+    try {
+      const clip = await this.clipFor(p.g);
+      const out = await Fal.go('v2v', { prompt: d.plan.prompt, video: clip.url, image: ref, w: this.v.videoWidth, h: this.v.videoHeight });
+      const a = await this.putVideo(Fal.url(out)), nd = await this.dur(a);
+      const segs = parent.segs.map((g, k) => k !== p.k ? g : { a, i: clamp(g.i - clip.from, 0, nd), o: clamp(g.o - clip.from, 0, nd) });
+      this.done(job, this.addNode(parent.id, p.t0, segs, 'look', d.plan.label || d.plan.note), d.T);
+    } catch (e) { this.fail(job, e); }
+  },
+  // flow: regenerate the motion from this frame; rejoin the old shot when the note was a moment
+  async flow(plan) {
+    const parent = this.node(), T = this.T, start = this.frame(), p = this.segAt(T, parent);
+    const rest = this.len(parent) - T, rejoin = plan.rejoin && rest > plan.seconds + .5 && FAL_ENDFRAME.test(Settings.fal('i2v') + '|' + Settings.fal('kf'));
+    const job = this.pending(parent.id, T, 'flow', plan.label || plan.note);
+    try {
+      let out, endT;
+      if (rejoin) {
+        endT = T + plan.seconds; const q = this.segAt(endT, parent), end = await this.frameAt(q.g.a, q.local);
+        out = await Fal.go('kf', { prompt: plan.prompt, image: start.url, end, seconds: plan.seconds, w: start.w, h: start.h });
+      } else out = await Fal.go('i2v', { prompt: plan.prompt, image: start.url, seconds: plan.seconds, w: start.w, h: start.h });
+      const a = await this.putVideo(Fal.url(out)), nd = await this.dur(a);
+      const segs = this.cut(parent, 0, T).concat([{ a, i: 0, o: nd }], rejoin ? this.cut(parent, endT, this.len(parent)) : []);
+      this.done(job, this.addNode(parent.id, T, segs, 'flow', plan.label || plan.note), T + .05);
+    } catch (e) { this.fail(job, e); }
+  },
+  // the part of a branch between two times, as segments
+  cut(n, A, B) {
+    const out = []; let t = 0;
+    for (const g of n.segs) { const d = g.o - g.i, s0 = Math.max(A, t), s1 = Math.min(B, t + d); if (s1 - s0 > 1 / FPS) out.push({ a: g.a, i: g.i + s0 - t, o: g.i + s1 - t }); t += d; }
+    return out;
+  },
+  // a source clip for a video-edit model: the whole clip when short, else up to 10 s around the segment
+  async clipFor(g) {
+    const full = await this.dur(g.a);
+    if (full <= 10.5) return { url: await this.hosted(g.a), from: 0 };
+    const mid = (g.i + g.o) / 2, from = clamp(mid - 5, 0, Math.max(0, full - 10)), to = Math.min(full, from + 10);
+    UI.status('Cutting the shot');
+    try { const b = await this.record(g.a, from, to); return { url: await Fal.upload(b), from }; } finally { UI.status(''); }
+  },
+  async hosted(a) { const r = D.assets.get(a); if (r?.url) return r.url; const src = this.src(a); const u = await Fal.upload(await dataURLToBlob(src)); if (r) r.url = u; return u; },
+  // re-encode a time range by playing it into a recorder (no ffmpeg in the browser)
+  async record(a, from, to) {
+    const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.src = this.src(a);
+    await new Promise(r => { v.onloadeddata = r; setTimeout(r, 5000); }); v.currentTime = from; await new Promise(r => { v.onseeked = r; setTimeout(r, 3000); });
+    const st = v.captureStream?.() || v.mozCaptureStream?.(); if (!st) throw new Error('this browser cannot cut video; use a clip under 10 seconds');
+    const mime = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find(m => MediaRecorder.isTypeSupported(m));
+    const rec = new MediaRecorder(st, { mimeType: mime, videoBitsPerSecond: 6e6 }), chunks = [];
+    rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+    const stopped = new Promise(r => rec.onstop = r);
+    rec.start(250); await v.play();
+    await new Promise(r => { const t = () => (v.currentTime >= to || v.ended) ? r() : requestAnimationFrame(t); t(); });
+    v.pause(); rec.stop(); await stopped; return new Blob(chunks, { type: mime });
+  },
+  async putVideo(url) { if (!url) throw new Error('no video returned'); const src = await Fal.toData(url); const id = 'v' + uid(); D.assets.set(id, { src, img: null, ok: false, url: /^https?:/.test(url) ? url : undefined }); return id; },
+  // ---- jobs show as branches that are still growing ----
+  pending(parent, at, kind, label) { const id = 'j' + uid().slice(0, 5); this.jobs.set(id, { parent, at, kind, label, t: performance.now() }); this.renderTL(); this.anim(); UI.toast(kind === 'look' ? 'Carrying the look through the shot · keep editing meanwhile' : 'Filming the new take · keep editing meanwhile'); return id; },
+  done(job, id, T) { this.jobs.delete(job); if (!this.el) return; if (!this.playing && !this.drafts && !$('#dq').value) this.go(id, T); else this.renderTL(); AI.flash?.(new Set([this.s.id])); },
+  fail(job, e) { this.jobs.delete(job); console.warn(e); UI.toast(Fal.msg(e), true); this.renderTL(); },
+  anim() { if (this._an || !this.jobs.size) return; const f = () => { this._an = 0; if (!this.el || !this.jobs.size) { this.renderTL(); return; } this.renderTL(); this._an = requestAnimationFrame(f); }; this._an = requestAnimationFrame(f); },
+  busy(t) { const b = $('#dbusy'); if (!b) return; b.hidden = !t; b.textContent = t; },
+  // ---- the timeline: thumbnails of this branch, and every branch as a lane that forks off its parent ----
+  async thumbStrip() {
+    const n = this.node(), L = this.len(n), key = n.id; if (this.thumbs.has(key)) return this.renderTL();
+    const N = 14, list = []; this.thumbs.set(key, list);
+    for (let k = 0; k < N; k++) {
+      if (!this.el) return; const p = this.segAt((k + .5) / N * L, n);
+      try { const u = await this.frameAt(p.g.a, p.local, 160); const im = new Image(); im.src = u; await im.decode().catch(() => {}); list[k] = im; this.renderTL(); } catch {}
+    }
+  },
+  geo() {
+    const c = $('#dtl'), W = c.clientWidth, o = this.order(), lanes = o.length + this.jobs.size;
+    const H = 64 + Math.min(6, lanes) * 22; return { c, W, H, x0: 16, x1: W - 16, o };
+  },
+  renderTL() {
+    if (!this.el) return;
+    const t = $('#dtime'); if (t) t.textContent = `${this.T.toFixed(2)} / ${this.len().toFixed(1)} s`;
+    const { c, W, H, x0, x1, o } = this.geo(), dpr = devicePixelRatio || 1;
+    if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; c.style.height = H + 'px'; }
+    const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const cs = getComputedStyle(document.body), ink = cs.getPropertyValue('--ink') || '#ddd', mut = cs.getPropertyValue('--mut') || '#888', ai = cs.getPropertyValue('--ai') || '#d97757';
+    const N = this.tree().nodes, maxL = Math.max(...N.map(n => this.len(n)), ...[...this.jobs.values()].map(j => j.at + 5), 1);
+    const X = T => x0 + (x1 - x0) * T / maxL, cur = this.node();
+    // thumbnails of the current branch
+    const th = this.thumbs.get(cur.id) || [], ty = 6, tH = 40, tw = (X(this.len(cur)) - x0) / 14;
+    g.save(); g.beginPath(); g.roundRect(x0, ty, X(this.len(cur)) - x0, tH, 6); g.clip(); g.fillStyle = 'rgba(128,128,128,.15)'; g.fillRect(x0, ty, x1, tH);
+    th.forEach((im, k) => { if (im?.complete) { const r = im.naturalWidth / im.naturalHeight, w = tw, h = w / r, yy = ty + (tH - h) / 2; g.drawImage(im, x0 + k * tw, yy < ty ? ty - (h - tH) / 2 : yy, w, Math.max(h, tH)); } });
+    g.restore();
+    // segment cuts on the current branch
+    let acc = 0; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 2; cur.segs.slice(0, -1).forEach(s => { acc += s.o - s.i; g.beginPath(); g.moveTo(X(acc), ty); g.lineTo(X(acc), ty + tH); g.stroke(); });
+    // lanes
+    const laneY = i => 60 + i * 22, rows = [...o.map(id => ({ id, n: N.find(n => n.id === id) })), ...[...this.jobs.entries()].map(([id, j]) => ({ id, job: j }))];
+    this._rows = rows.map((r, i) => ({ ...r, y: laneY(i) }));
+    rows.forEach((r, i) => {
+      const y = laneY(i) + 8, on = r.id === cur.id;
+      if (r.job) {
+        const pi = rows.findIndex(q => q.id === r.job.parent), py = laneY(pi) + 8, xa = X(r.job.at), ph = ((performance.now() - r.job.t) / 900) % 1;
+        g.strokeStyle = ai; g.globalAlpha = .5 + .5 * Math.abs(Math.sin(ph * Math.PI)); g.lineWidth = 3; g.setLineDash([6, 5]); g.lineDashOffset = -ph * 22;
+        g.beginPath(); g.moveTo(xa, py); g.bezierCurveTo(xa + 10, py, xa, y, xa + 14, y); g.lineTo(X(r.job.at + 5), y); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+        g.fillStyle = mut; g.font = '11px system-ui'; g.fillText((r.job.kind === 'look' ? 'Look · ' : 'Take · ') + (r.job.label || '').slice(0, 40), X(r.job.at + 5) + 8, y + 4); return;
+      }
+      const n = r.n, L = this.len(n), xa = X(n.at);
+      if (n.parent) { const pi = rows.findIndex(q => q.id === n.parent), py = laneY(pi) + 8; g.strokeStyle = on ? ai : mut; g.globalAlpha = on ? 1 : .55; g.lineWidth = on ? 3 : 2; g.beginPath(); g.moveTo(xa, py); g.bezierCurveTo(xa + 10, py, xa, y, xa + 14, y); g.stroke(); }
+      g.strokeStyle = on ? ai : mut; g.globalAlpha = on ? 1 : .55; g.lineWidth = on ? 3 : 2; g.beginPath(); g.moveTo(n.parent ? xa + 14 : x0, y); g.lineTo(X(L), y); g.stroke(); g.globalAlpha = 1;
+      g.fillStyle = n.kind === 'look' ? '#a78bfa' : n.kind === 'flow' ? '#2dd4bf' : mut; g.beginPath(); g.arc(n.parent ? xa : x0, n.parent ? laneY(rows.findIndex(q => q.id === n.parent)) + 8 : y, 4, 0, 7); g.fill();
+      g.fillStyle = on ? ink : mut; g.font = (on ? '600 ' : '') + '11px system-ui'; const lbl = (n.label || '').slice(0, 40), lx = X(L) + 8;
+      if (lx + g.measureText(lbl).width < W) g.fillText(lbl, lx, y + 4); else { g.textAlign = 'right'; g.fillText(lbl, xa - 8, y + 4); g.textAlign = 'left'; }
+    });
+    // playhead
+    const px = X(this.T); g.strokeStyle = ink; g.lineWidth = 2; g.beginPath(); g.moveTo(px, 2); g.lineTo(px, H - 2); g.stroke();
+    g.fillStyle = ink; g.beginPath(); g.moveTo(px - 5, 0); g.lineTo(px + 5, 0); g.lineTo(px, 6); g.fill();
+    this._X = X; this._maxL = maxL;
+  },
+  tlDown(e) {
+    const c = $('#dtl'), r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, { x0, x1 } = this.geo();
+    const toT = x => clamp((x - x0) / (x1 - x0) * this._maxL, 0, this._maxL);
+    const row = (this._rows || []).find(q => !q.job && Math.abs(y - (q.y + 8)) < 10);
+    if (row && row.id !== this.tree().cur) { this.go(row.id, Math.min(toT(x), this.len(row.n))); return; }
+    this.pause(); this.step(toT(x) - this.T);
+    const mv = ev => this.step(toT(ev.clientX - r.left) - this.T), up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  },
+  // ---- the branch you're on, as one video on the board ----
+  async export() {
+    const n = this.node(), s = this.s;
+    const put = a => TT.withLive(() => { const v = D.add({ type: 'video', x: s.x + s.w + 40, y: s.y, w: s.w, h: s.h, asset: a, prompt: n.label }); H.commit(); Embeds.sync(); return v; });
+    if (n.segs.length === 1 && n.segs[0].i < .05) { put(n.segs[0].a); UI.toast('Put this version on the board'); return; }
+    UI.status('Joining the takes');
+    try {
+      const urls = []; for (const g of n.segs) { const full = await this.dur(g.a); urls.push(g.i < .05 && g.o > full - .05 ? await this.hosted(g.a) : await Fal.upload(await this.record(g.a, g.i, g.o))); }
+      const out = await Fal.run(FAL_MERGE, { video_urls: urls });
+      put(await this.putVideo(Fal.url(out) || out?.video_url)); UI.toast('Put this version on the board');
+    } catch (e) { UI.toast(Fal.msg(e), true); } finally { UI.status(''); }
+  }
+};
+
+{ // Direct on any selected video
+  const render = SelBar.render;
+  SelBar.render = function (sel) {
+    render.call(this, sel);
+    if (sel.length !== 1 || sel[0].type !== 'video' || !sel[0].asset) return;
+    const el = $('#selbar'); el.insertAdjacentHTML('afterbegin', `<button class="sb ai" data-dir="1" title="Edit by talking, with branches">${icon('film')}<span>Direct</span></button><span class="sep"></span>`);
+    el.querySelector('[data-dir]').onclick = e => { e.stopPropagation(); Director.open(sel[0]); };
+  };
+}
+
 // ---- 08-yplus.js ----
 // ===== drafts, nod / shake, research cards, meeting mode, time travel =====
 IC.meet = '<circle cx="8" cy="9" r="3"/><circle cx="16.5" cy="9" r="3"/><path d="M2.5 20a5.5 5.5 0 0111 0M11 20a5.5 5.5 0 0111 0"/>';
@@ -4415,7 +5003,7 @@ const TT = {
   },
   async store(snap, h) {
     const t = Date.now(); const pg = Pages.cur; await Save.put(Pages.ttKey(t, pg), snap);
-    const need = [...new Set(D.shapes.map(s => s.asset).filter(a => a && !this.saved.has(a) && D.assets.get(a)))];
+    const need = [...new Set(D.shapes.flatMap(shapeAssets).filter(a => !this.saved.has(a) && D.assets.get(a)))];
     for (const a of need) { await Save.put('tta:' + a, D.assets.get(a).src); this.saved.add(a); }
     if (need.length) await Save.put('tt:assets', [...this.saved]);
     if (pg !== Pages.cur) return; this.idx.push({ t, h, n: D.shapes.length }); await this.thin(); await Save.put(Pages.ttKey('index', pg), this.idx);
@@ -4430,7 +5018,7 @@ const TT = {
   async load(e) {
     const snap = await Save.getK(Pages.ttKey(e.t)); if (!snap) return null;
     const shapes = JSON.parse(snap);
-    for (const s of shapes) if (s.asset && !D.assets.get(s.asset)) { const src = await Save.getK('tta:' + s.asset); if (src) Assets.put(s.asset, src); }
+    for (const a of new Set(shapes.flatMap(shapeAssets))) if (!D.assets.get(a)) { const src = await Save.getK('tta:' + a); if (src) Assets.put(a, src); }
     return shapes;
   },
   diff(past, now) {

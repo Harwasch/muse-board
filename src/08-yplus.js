@@ -428,7 +428,7 @@ const TT = {
   },
   async store(snap, h) {
     const t = Date.now(); const pg = Pages.cur; await Save.put(Pages.ttKey(t, pg), snap);
-    const need = [...new Set(D.shapes.map(s => s.asset).filter(a => a && !this.saved.has(a) && D.assets.get(a)))];
+    const need = [...new Set(D.shapes.flatMap(shapeAssets).filter(a => !this.saved.has(a) && D.assets.get(a)))];
     for (const a of need) { await Save.put('tta:' + a, D.assets.get(a).src); this.saved.add(a); }
     if (need.length) await Save.put('tt:assets', [...this.saved]);
     if (pg !== Pages.cur) return; this.idx.push({ t, h, n: D.shapes.length }); await this.thin(); await Save.put(Pages.ttKey('index', pg), this.idx);
@@ -443,7 +443,7 @@ const TT = {
   async load(e) {
     const snap = await Save.getK(Pages.ttKey(e.t)); if (!snap) return null;
     const shapes = JSON.parse(snap);
-    for (const s of shapes) if (s.asset && !D.assets.get(s.asset)) { const src = await Save.getK('tta:' + s.asset); if (src) Assets.put(s.asset, src); }
+    for (const a of new Set(shapes.flatMap(shapeAssets))) if (!D.assets.get(a)) { const src = await Save.getK('tta:' + a); if (src) Assets.put(a, src); }
     return shapes;
   },
   diff(past, now) {

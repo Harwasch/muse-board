@@ -92,6 +92,15 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc)}
 .ideas .chip.on{border-color:var(--ai);color:var(--ink)}
 .shimmer{animation:shim 1.2s ease-in-out infinite}
 @keyframes shim{50%{opacity:.45}}
+.msq{display:flex;gap:8px;align-items:center;margin:4px 0 10px}.msq input{flex:1;min-width:0}.msq .seg{flex:0 0 auto}.msq .seg button{flex:0 0 auto;padding:0 10px}
+.mslist{max-height:min(56vh,520px);overflow:auto;display:flex;flex-direction:column;gap:2px;margin:0 -6px}
+.msr{display:flex;gap:10px;align-items:center;padding:6px;border-radius:10px;text-align:left;width:100%;color:var(--ink)}
+.msr:hover{background:var(--panel2)}.msr.on{background:var(--panel2);box-shadow:inset 0 0 0 1px var(--acc)}
+.msr img,.msr .msi{width:40px;height:40px;border-radius:8px;object-fit:cover;flex:0 0 40px;background:var(--panel2)}
+.mst{flex:1;min-width:0;display:flex;flex-direction:column}.mst b{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mst span{font:11px ui-monospace,monospace;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msr em{font-style:normal;font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.msnote{color:var(--mut);font-size:12px;padding:8px}
 .mgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:12px}
 @media(max-width:600px){.mgrid{grid-template-columns:1fr}}
 .row{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
@@ -243,6 +252,21 @@ input[type=range]{padding:0;border:0;background:none;width:100%;accent-color:var
 #mlines .ml b{font-weight:600}
 #mlines .ml.ask{color:var(--ai2)}
 #mlines .ml.im{color:var(--mut);font-style:italic}
+#dir{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;padding:12px 12px max(10px,env(safe-area-inset-bottom,0px))}
+#dir .dstage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+#dir .dbox{position:relative;max-width:100%;max-height:100%;display:flex}
+#dv{width:100%;height:100%;object-fit:contain;border-radius:10px;background:#000;display:block}
+#dlook{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border-radius:10px;outline:2px solid var(--ai)}
+#dbusy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;border-radius:999px;background:color-mix(in srgb,var(--panel) 85%,transparent);font-size:13px;animation:pl 1.4s infinite}
+#dlookbar{align-self:center;display:flex;align-items:center;gap:6px;margin-top:8px}
+#dlookbar[hidden]{display:none}
+#dlookbar .btn{display:flex;align-items:center;gap:6px}
+#dlookbar .btn svg{width:16px;height:16px}
+.ddots{display:flex;gap:5px}.ddots i{width:8px;height:8px;border-radius:50%;background:var(--line);cursor:pointer}.ddots i.on{background:var(--ai)}
+#dir .dcmd{display:flex;align-items:center;gap:6px;margin:10px auto 6px;width:min(860px,100%);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:5px 6px}
+#dq{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--ink);font:inherit;font-size:15px;padding:6px 8px}
+#dtime{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+#dtl{width:100%;display:block;cursor:pointer;touch-action:none}
 #replay{left:50%;bottom:max(70px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(620px,calc(100vw - 24px));z-index:23;display:flex;flex-direction:column}
 #replay[hidden]{display:none}
 #replay .mh{display:flex;align-items:center;gap:8px;padding:5px 6px}

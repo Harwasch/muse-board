@@ -169,7 +169,7 @@ const Save = {
   async now() {
     try {
       const doc = D.toJSON(); doc.assets = {};
-      const used = new Set(D.shapes.map(s => s.asset).filter(Boolean));
+      const used = new Set(D.shapes.flatMap(shapeAssets));
       used.forEach(a => { const v = D.assets.get(a); if (v) doc.assets[a] = v.src; });
       await this.put(Pages.key(), doc);
     } catch (e) { console.warn('save failed', e); }
@@ -189,6 +189,8 @@ function loadDoc(doc) {
 }
 
 // ===== assets (images held once, referenced by id) =====
+// every asset a shape needs: its own, plus the takes in a directed video's branches
+const shapeAssets = s => [s.asset, ...(s.dir?.nodes || []).flatMap(n => n.segs.map(g => g.a))].filter(Boolean);
 const Assets = {
   put(id, src) {
     id ||= 'a' + uid();
