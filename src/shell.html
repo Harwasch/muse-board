@@ -1,4 +1,4 @@
-<title>Muse Board</title>
+<title>Panno</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Kalam:wght@400;700&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
@@ -73,10 +73,10 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc)}
 #histc{left:max(12px,env(safe-area-inset-left,0px));bottom:max(14px,env(safe-area-inset-bottom,0px));display:flex;gap:2px;padding:5px}
 #style{right:max(12px,env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);padding:4px;display:flex;flex-direction:column;gap:2px}
 #style[hidden],#stylepop[hidden]{display:none}
-.sb,.pt{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;color:var(--ink);flex:none}
-.sb:hover,.pt:hover{background:var(--panel2)}
-.sb.on,.pt.on{background:var(--panel2);box-shadow:inset 0 0 0 1.5px var(--acc)}
-.sb svg,.pt svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#style .sb,.pt{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;color:var(--ink);flex:none}
+#style .sb:hover,.pt:hover{background:var(--panel2)}
+#style .sb.on,.pt.on{background:var(--panel2);box-shadow:inset 0 0 0 1.5px var(--acc)}
+#style .sb svg,.pt svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .ga{line-height:1;color:var(--ink)}
 #stylepop{padding:6px;display:flex;flex-direction:column;gap:6px;z-index:22}
 #stylepop .pr{display:flex;gap:2px}
@@ -286,4 +286,4 @@ body.ttopen #tools,body.ttopen #draftbar{display:none}
 <div id="lab" hidden><div id="labmsg" class="msg"></div><div class="ld ldA" style="border-color:#8a8d96" hidden></div><div class="ld ldB" style="border-color:#7aa2ff" hidden></div><div class="ld ldC" style="border-color:#e07a55" hidden></div><div id="labpanel" class="panel" hidden></div></div>
 <div id="drop" hidden></div>
 <div id="modal" class="modal" hidden><div class="card" id="mcard"></div></div>
-<input type="file" id="filein" accept="image/*,video/*,.json,.muse" multiple hidden>
+<input type="file" id="filein" accept="image/*,video/*,.json,.muse,.panno" multiple hidden>

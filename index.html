@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Muse Board</title>
+<title>Panno</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Kalam:wght@400;700&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
@@ -78,10 +78,10 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc)}
 #histc{left:max(12px,env(safe-area-inset-left,0px));bottom:max(14px,env(safe-area-inset-bottom,0px));display:flex;gap:2px;padding:5px}
 #style{right:max(12px,env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);padding:4px;display:flex;flex-direction:column;gap:2px}
 #style[hidden],#stylepop[hidden]{display:none}
-.sb,.pt{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;color:var(--ink);flex:none}
-.sb:hover,.pt:hover{background:var(--panel2)}
-.sb.on,.pt.on{background:var(--panel2);box-shadow:inset 0 0 0 1.5px var(--acc)}
-.sb svg,.pt svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#style .sb,.pt{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;color:var(--ink);flex:none}
+#style .sb:hover,.pt:hover{background:var(--panel2)}
+#style .sb.on,.pt.on{background:var(--panel2);box-shadow:inset 0 0 0 1.5px var(--acc)}
+#style .sb svg,.pt svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .ga{line-height:1;color:var(--ink)}
 #stylepop{padding:6px;display:flex;flex-direction:column;gap:6px;z-index:22}
 #stylepop .pr{display:flex;gap:2px}
@@ -294,7 +294,7 @@ body.ttopen #tools,body.ttopen #draftbar{display:none}
 <div id="lab" hidden><div id="labmsg" class="msg"></div><div class="ld ldA" style="border-color:#8a8d96" hidden></div><div class="ld ldB" style="border-color:#7aa2ff" hidden></div><div class="ld ldC" style="border-color:#e07a55" hidden></div><div id="labpanel" class="panel" hidden></div></div>
 <div id="drop" hidden></div>
 <div id="modal" class="modal" hidden><div class="card" id="mcard"></div></div>
-<input type="file" id="filein" accept="image/*,video/*,.json,.muse" multiple hidden>
+<input type="file" id="filein" accept="image/*,video/*,.json,.muse,.panno" multiple hidden>
 
 <script>
 "use strict";
@@ -310,8 +310,8 @@ const rotPt = (p, c, a) => { const s = Math.sin(a), co = Math.cos(a), dx = p.x -
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LS = {
-  get(k, d) { try { const v = localStorage.getItem('muse:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('muse:' + k, JSON.stringify(v)); } catch {} }
+  get(k, d) { try { let v = localStorage.getItem('panno:' + k); if (v == null && (v = localStorage.getItem('muse:' + k)) != null) localStorage.setItem('panno:' + k, v); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('panno:' + k, JSON.stringify(v)); } catch {} }
 };
 function distToSeg(p, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
@@ -1546,7 +1546,7 @@ const Clip = {
     const shapes = sel.map(strip); const assets = {};
     shapes.forEach(s => { if (s.asset) assets[s.asset] = D.assets.get(s.asset)?.src; });
     this.buf = { shapes, assets };
-    const txt = 'muse-board:' + JSON.stringify({ shapes, assets: Object.keys(assets).length < 3 ? assets : {} });
+    const txt = 'panno:' + JSON.stringify({ shapes, assets: Object.keys(assets).length < 3 ? assets : {} });
     navigator.clipboard?.writeText(txt).catch(() => {});
     UI.toast(`Copied ${sel.length}`);
   },
@@ -1565,7 +1565,7 @@ const Clip = {
     const files = [...(dt?.files || [])];
     if (files.length) { for (const f of files) await addFile(f, at); return; }
     const t = dt?.getData('text/plain') || '';
-    if (t.startsWith('muse-board:')) { try { const d = JSON.parse(t.slice(11)); if (!Object.keys(d.assets || {}).length && this.buf) d.assets = this.buf.assets; this.pasteShapes(d, at); } catch {} return; }
+    if (/^(panno|muse-board):/.test(t)) { try { const d = JSON.parse(t.slice(t.indexOf(':') + 1)); if (!Object.keys(d.assets || {}).length && this.buf) d.assets = this.buf.assets; this.pasteShapes(d, at); } catch {} return; }
     if (this.buf && !t) { this.pasteShapes(this.buf, at); return; }
     if (/^https?:\/\/\S+\.(png|jpe?g|gif|webp|avif|svg)(\?\S*)?$/i.test(t.trim())) { await addImageURL(t.trim(), at); return; }
     if (t.trim()) {
@@ -1579,7 +1579,7 @@ const Clip = {
   }
 };
 async function addFile(f, at) {
-  if (/\.(json|muse)$/i.test(f.name)) { try { const d = JSON.parse(await f.text()); if (d.shapes || d.pages) await Pages.importDoc(d); } catch { UI.toast('Could not read that file', true); } return; }
+  if (/\.(json|muse|panno)$/i.test(f.name)) { try { const d = JSON.parse(await f.text()); if (d.shapes || d.pages) await Pages.importDoc(d); } catch { UI.toast('Could not read that file', true); } return; }
   if (f.type.startsWith('image/')) { const src = await blobToDataURL(f); return placeImage(src, at); }
   if (f.type.startsWith('video/')) { const src = await blobToDataURL(f); const id = Assets.put(null, src); const s = D.add({ type: 'video', x: at.x - 240, y: at.y - 135, w: 480, h: 270, asset: id }); Embeds.sync(); D.select([s.id]); H.commit(); }
 }
@@ -1624,7 +1624,7 @@ const UI = {
   init() {
     // left top
     $('#bmenu').innerHTML = icon('menu'); $('#bmenu').onclick = e => { e.stopPropagation(); this.menu(); };
-    const bn = $('#bname'); bn.onchange = () => { D.name = bn.value.trim() || 'Untitled board'; Save.soon(); document.title = D.name + ' · Muse Board'; };
+    const bn = $('#bname'); bn.onchange = () => { D.name = bn.value.trim() || 'Untitled board'; Save.soon(); document.title = D.name + ' · Panno'; };
     // history
     $('#histc').innerHTML = `<button class="ib" id="bundo" title="Undo (Ctrl+Z)">${icon('undo')}</button><button class="ib" id="bredo" title="Redo (Ctrl+Shift+Z)">${icon('redo')}</button>`;
     $('#bundo').onclick = () => H.undo(); $('#bredo').onclick = () => H.redo();
@@ -1829,7 +1829,8 @@ const SelBar = {
     el.hidden = false; const w = el.offsetWidth, h = el.offsetHeight, top = 64, bot = R.H - 72;
     const above = a.y - h - 38, below = c.y + 14;
     const y = above >= top ? above : below + h <= bot ? below : top;
-    const x = clamp((a.x + c.x) / 2 - w / 2, 12, R.W - w - 12);
+    const st = $('#style'), sr = st && !st.hidden && innerWidth > 600 ? st.offsetWidth + 24 : 12;
+    const x = clamp((a.x + c.x) / 2 - w / 2, 12, R.W - w - sr);
     el.style.left = x + 'px'; el.style.top = y + 'px';
   }
 };
@@ -1891,7 +1892,7 @@ const FAL_DEFAULTS = {
 };
 // three quality tiers for everything that runs on fal.ai; a pick in Models overrides the tier for that task
 const FAL_TIERS = {
-  fast: { gen: 'fal-ai/flux/schnell', edit: 'fal-ai/flux-pro/kontext', vary: 'fal-ai/flux/dev/redux', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
+  fast: { gen: 'fal-ai/flux-2/klein/4b', edit: 'fal-ai/flux-2-pro/edit', vary: 'fal-ai/flux/dev/redux', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
   standard: { gen: 'fal-ai/nano-banana-2', edit: 'fal-ai/nano-banana-2/edit', vary: 'fal-ai/nano-banana-2/edit', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
   best: { gen: 'openai/gpt-image-2', edit: 'openai/gpt-image-2/edit', vary: 'openai/gpt-image-2/edit', i2v: 'bytedance/seedance-2.0/image-to-video', t2v: 'fal-ai/kling-video/v3/pro/text-to-video' }
 };
@@ -1980,7 +1981,7 @@ const Exporter = {
   },
   async json() {
     const doc = await Pages.exportDoc();
-    const u = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' })); this.download(u, this.fname('muse')); setTimeout(() => URL.revokeObjectURL(u), 4000);
+    const u = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' })); this.download(u, this.fname('panno')); setTimeout(() => URL.revokeObjectURL(u), 4000);
   }
 };
 
@@ -2032,7 +2033,7 @@ const Claude = {
 };
 
 // ===== board ↔ Claude: context, tools, action executor =====
-let AI_SYSTEM = `You are the AI inside Muse Board, an infinite-canvas whiteboard. The user talks or types to you and you change the board directly by calling edit_canvas.
+let AI_SYSTEM = `You are the AI inside Panno, an infinite-canvas whiteboard. The user talks or types to you and you change the board directly by calling edit_canvas.
 
 Coordinates: world units, x grows right, y grows DOWN. Every shape has x,y (top-left), w,h. Typical sizes: sticky 200x200; geo box 160x110; text font sizes s=16 m=24 l=36 xl=56 px; frame 640x420. Leave ~40 units of space between things. Keep layouts tidy: align to a grid, consistent spacing, no overlaps unless intended.
 
@@ -2891,11 +2892,11 @@ Output format: first line "TITLE: <2-4 words>", then one complete HTML document 
 - Inline all CSS and JS. Fill the viewport (the box) and adapt to its size; no page scrollbars unless content needs them.
 - Dark, clean UI: background #1b1c20, text #ececef, accent #e07a55, system-ui/Inter font, rounded corners, generous spacing.
 - Sandboxed iframe: no localStorage, cookies or top navigation; keep state in memory. External scripts only from cdn.jsdelivr.net or unpkg.com with exact versions. fetch works only for CORS-open public APIs.
-- AI helpers available: await window.muse.ask(prompt) → string (Claude), await window.muse.image(prompt) → image data URL, await window.muse.board() → array of whiteboard shapes, await window.muse.add({type:'sticky'|'text', text, color}) adds to the board.
+- AI helpers available: await window.panno.ask(prompt) → string (Claude), await window.panno.image(prompt) → image data URL, await window.panno.board() → array of whiteboard shapes, await window.panno.add({type:'sticky'|'text', text, color}) adds to the board.
 - Make it genuinely work end to end, with sensible defaults and no placeholder content.`;
 const Applets = {
   wrap(html, id) {
-    const bridge = `<script>(()=>{let n=0;const P=new Map();addEventListener('message',e=>{const d=e.data;if(!d||d.__museR!==1)return;const p=P.get(d.n);if(!p)return;P.delete(d.n);d.err?p[1](new Error(d.err)):p[0](d.v)});const call=(k,a)=>new Promise((res,rej)=>{const i=++n;P.set(i,[res,rej]);parent.postMessage({__muse:1,id:${JSON.stringify(id)},n:i,k,a},'*')});window.muse={ask:p=>call('ask',String(p)),image:p=>call('image',String(p)),board:()=>call('board'),add:s=>call('add',s)};})();<\/script>`;
+    const bridge = `<script>(()=>{let n=0;const P=new Map();addEventListener('message',e=>{const d=e.data;if(!d||d.__museR!==1)return;const p=P.get(d.n);if(!p)return;P.delete(d.n);d.err?p[1](new Error(d.err)):p[0](d.v)});const call=(k,a)=>new Promise((res,rej)=>{const i=++n;P.set(i,[res,rej]);parent.postMessage({__muse:1,id:${JSON.stringify(id)},n:i,k,a},'*')});window.panno=window.muse={ask:p=>call('ask',String(p)),image:p=>call('image',String(p)),board:()=>call('board'),add:s=>call('add',s)};})();<\/script>`;
     const base = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;background:#1b1c20;color:#ececef;font-family:Inter,system-ui,sans-serif}</style>`;
     if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, m => m + base + bridge);
     if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, m => m + '<head>' + base + bridge + '</head>');
@@ -2962,10 +2963,10 @@ addEventListener('message', e => Applets.onMessage(e));
 // ===== generation quality: Fast / Standard / Best, plus a per-task model pick =====
 const FAL_TASKS = [['gen', 'Generate'], ['edit', 'Edit'], ['vary', 'Variations'], ['i2v', 'Animate'], ['t2v', 'Text to video'], ['up', 'Upscale'], ['fill', 'Fill and expand'], ['cut', 'Cut out'], ['live', 'Live render'], ['stt', 'Speech to text']];
 const FAL_KNOWN = {
-  gen: ['fal-ai/flux/schnell', 'fal-ai/flux/dev', 'fal-ai/nano-banana-2', 'openai/gpt-image-2'],
-  edit: ['fal-ai/flux-pro/kontext', 'fal-ai/nano-banana-2/edit', 'fal-ai/nano-banana-pro/edit', 'openai/gpt-image-2/edit'],
+  gen: ['fal-ai/flux-2/klein/4b', 'fal-ai/flux/schnell', 'fal-ai/nano-banana-2', 'fal-ai/nano-banana-pro', 'openai/gpt-image-2'],
+  edit: ['fal-ai/flux-2-pro/edit', 'fal-ai/flux-pro/kontext', 'fal-ai/nano-banana-2/edit', 'fal-ai/nano-banana-pro/edit', 'openai/gpt-image-2/edit'],
   vary: ['fal-ai/flux/dev/redux', 'fal-ai/nano-banana-2/edit', 'openai/gpt-image-2/edit'],
-  i2v: ['bytedance/seedance-2.0/fast/image-to-video', 'bytedance/seedance-2.0/image-to-video', 'fal-ai/kling-video/v2.1/standard/image-to-video', 'fal-ai/kling-video/v3/pro/image-to-video'],
+  i2v: ['bytedance/seedance-2.0/fast/image-to-video', 'bytedance/seedance-2.0/image-to-video', 'fal-ai/kling-video/v2.1/standard/image-to-video', 'fal-ai/kling-video/v3/pro/image-to-video', 'kling/v4/image-to-video'],
   t2v: ['bytedance/seedance-2.0/fast/text-to-video', 'fal-ai/kling-video/v3/pro/text-to-video'],
   up: ['fal-ai/clarity-upscaler'], fill: ['fal-ai/flux-pro/v1/fill'], cut: ['fal-ai/birefnet/v2'], live: ['fal-ai/fast-lightning-sdxl/image-to-image'], stt: ['fal-ai/wizper']
 };
@@ -3020,13 +3021,13 @@ Object.assign(Fal, {
       if (/nano-banana/.test(m)) { if (task === 'gen') i.aspect_ratio = this.ar(w, h); i.resolution = T === 'best' ? '2K' : T === 'fast' ? '0.5K' : '1K'; i.num_images = 1; if (img) i.image_urls = [img]; }
       else if (/gpt-image/.test(m)) { if (task === 'gen') i.image_size = this.gptSize(w, h, T === 'best'); i.quality = T === 'best' ? 'high' : T === 'fast' ? 'low' : 'medium'; i.num_images = 1; if (img) i.image_urls = [img]; }
       else if (/redux/.test(m)) { delete i.prompt; i.image_url = img; i.image_size = sz64(w, h); i.num_images = 1; }
-      else if (/seedream|qwen-image-edit|image_urls/.test(m)) { if (img) i.image_urls = [img]; if (task === 'gen') i.image_size = sz64(w, h); }
+      else if (/seedream|qwen-image-edit|flux-2|image_urls/.test(m)) { if (img) i.image_urls = [img]; if (task === 'gen') i.image_size = sz64(w, h); }
       else { if (img) i.image_url = img; if (task === 'gen') { i.image_size = sz64(w, h); i.num_images = 1; i.enable_safety_checker = true; } }
       if (task === 'vary' && !/redux/.test(m)) i.prompt = 'A fresh variation of this image: same subject, style and palette, with a different composition and details.';
     } else if (task === 'i2v' || task === 't2v') {
       const var_ = w >= h ? '16:9' : '9:16';
       if (/seedance/.test(m)) { if (img) i.image_url = img; i.resolution = /fast/.test(m) ? (T === 'fast' ? '480p' : '720p') : '1080p'; i.duration = '5'; i.generate_audio = false; if (task === 't2v') i.aspect_ratio = var_; }
-      else if (/kling/.test(m)) { if (img) { if (/v3/.test(m)) i.start_image_url = img; else i.image_url = img; } i.duration = '5'; if (task === 't2v') i.aspect_ratio = var_; }
+      else if (/kling/.test(m)) { if (img) { if (/v3|kling\/v4/.test(m)) i.start_image_url = img; else i.image_url = img; } i.duration = '5'; if (task === 't2v') i.aspect_ratio = var_; }
       else { if (img) i.image_url = img; if (task === 't2v') i.aspect_ratio = var_; }
     } else { if (img) i.image_url = img; }
     return i;
@@ -3036,6 +3037,7 @@ Object.assign(Fal, {
     const m = o.model || Settings.fal(task);
     try { return await this.run(m, this.build(task, m, o), opts); }
     catch (e) {
+      if (e?.status === 404 && FAL_DEFAULTS[task] && m !== FAL_DEFAULTS[task]) { UI.toast(`${m.split('/').slice(-2).join('/')} isn't on fal.ai, used the default`, true); return this.go(task, { ...o, model: FAL_DEFAULTS[task] }, opts); }
       if (e?.status !== 422) throw e;
       const min = {}; if (o.prompt || task === 'vary') min.prompt = this.build(task, m, o).prompt || o.prompt;
       if (o.image) { if (/image_urls|nano-banana|gpt-image/.test(JSON.stringify(e.message)) || /nano-banana|gpt-image/.test(m)) min.image_urls = [o.image]; else min.image_url = o.image; }
@@ -3958,12 +3960,12 @@ const Lab = {
   },
   async recSave() {
     const R0 = this.recDone; if (!R0) return;
-    const doc = { kind: 'muse-gaze-recording', v: 1, at: new Date().toISOString(), screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, video: { W: this.res.W, H: this.res.H }, fov: Vision.FOV,
+    const doc = { kind: 'panno-gaze-recording', v: 1, at: new Date().toISOString(), screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, video: { W: this.res.W, H: this.res.H }, fov: Vision.FOV,
       idx: this.REC_IDX, crop: { w: 60, h: 36, widthOverCorners: 1.6, eyes: [[33, 133], [362, 263]], every: 2 }, summary: this.recRows, frames: R0.frames };
     let blob = new Blob([JSON.stringify(doc)], { type: 'application/json' }), ext = 'json';
     if (typeof CompressionStream !== 'undefined') { try { blob = await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(); ext = 'json.gz'; } catch {} }
     const d = new Date(), z = n => String(n).padStart(2, '0'), u = URL.createObjectURL(blob);
-    Exporter.download(u, `muse-gaze-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.${ext}`); setTimeout(() => URL.revokeObjectURL(u), 8000);
+    Exporter.download(u, `panno-gaze-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.${ext}`); setTimeout(() => URL.revokeObjectURL(u), 8000);
     UI.toast(`Saved (${(blob.size / 1e6).toFixed(1)} MB). Send it to Claude in your chat.`);
   },
   close() {
@@ -4744,7 +4746,7 @@ const Pages = {
     this.render();
   },
   toggle(on = !this.show) { this.show = on; LS.set('pagesOpen', on); this.render(); },
-  title() { document.title = (this.get(this.cur)?.name || 'Untitled') + ' · Muse Board'; },
+  title() { document.title = (this.get(this.cur)?.name || 'Untitled') + ' · Panno'; },
   render() {
     this.title();
     const cr = $('#crumbs'); if (cr) cr.innerHTML = this.path().slice(0, -1).map(p => `<button class="crumb" data-id="${p.id}">${esc(p.name)}</button><span class="csep">›</span>`).join('');
@@ -4881,12 +4883,12 @@ const Pages = {
       this.render(); R.dirty();
     } finally { this.busy = false; }
   },
-  // ---- files: a .muse file holds every page ----
+  // ---- files: a .panno file holds every page ----
   async exportDoc() {
     if (Tools.editing) Tools.endEdit(); clearTimeout(Save.t); await Save.now();
     const docs = {};
     for (const p of this.list) { const d = await Save.getK(this.key(p.id)); if (d) docs[p.id] = d; }
-    return { v: 2, kind: 'muse-board', pages: { list: this.list, cur: this.cur }, docs };
+    return { v: 2, kind: 'panno', pages: { list: this.list, cur: this.cur }, docs };
   },
   async importDoc(d) { // adds the file's pages at the top level, keeping their tree; never overwrites
     const ids = new Map();

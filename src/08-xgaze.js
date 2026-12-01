@@ -343,12 +343,12 @@ const Lab = {
   },
   async recSave() {
     const R0 = this.recDone; if (!R0) return;
-    const doc = { kind: 'muse-gaze-recording', v: 1, at: new Date().toISOString(), screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, video: { W: this.res.W, H: this.res.H }, fov: Vision.FOV,
+    const doc = { kind: 'panno-gaze-recording', v: 1, at: new Date().toISOString(), screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, video: { W: this.res.W, H: this.res.H }, fov: Vision.FOV,
       idx: this.REC_IDX, crop: { w: 60, h: 36, widthOverCorners: 1.6, eyes: [[33, 133], [362, 263]], every: 2 }, summary: this.recRows, frames: R0.frames };
     let blob = new Blob([JSON.stringify(doc)], { type: 'application/json' }), ext = 'json';
     if (typeof CompressionStream !== 'undefined') { try { blob = await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(); ext = 'json.gz'; } catch {} }
     const d = new Date(), z = n => String(n).padStart(2, '0'), u = URL.createObjectURL(blob);
-    Exporter.download(u, `muse-gaze-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.${ext}`); setTimeout(() => URL.revokeObjectURL(u), 8000);
+    Exporter.download(u, `panno-gaze-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.${ext}`); setTimeout(() => URL.revokeObjectURL(u), 8000);
     UI.toast(`Saved (${(blob.size / 1e6).toFixed(1)} MB). Send it to Claude in your chat.`);
   },
   close() {

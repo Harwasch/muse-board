@@ -6,7 +6,7 @@ const FAL_DEFAULTS = {
 };
 // three quality tiers for everything that runs on fal.ai; a pick in Models overrides the tier for that task
 const FAL_TIERS = {
-  fast: { gen: 'fal-ai/flux/schnell', edit: 'fal-ai/flux-pro/kontext', vary: 'fal-ai/flux/dev/redux', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
+  fast: { gen: 'fal-ai/flux-2/klein/4b', edit: 'fal-ai/flux-2-pro/edit', vary: 'fal-ai/flux/dev/redux', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
   standard: { gen: 'fal-ai/nano-banana-2', edit: 'fal-ai/nano-banana-2/edit', vary: 'fal-ai/nano-banana-2/edit', i2v: 'bytedance/seedance-2.0/fast/image-to-video', t2v: 'bytedance/seedance-2.0/fast/text-to-video' },
   best: { gen: 'openai/gpt-image-2', edit: 'openai/gpt-image-2/edit', vary: 'openai/gpt-image-2/edit', i2v: 'bytedance/seedance-2.0/image-to-video', t2v: 'fal-ai/kling-video/v3/pro/text-to-video' }
 };
@@ -95,7 +95,7 @@ const Exporter = {
   },
   async json() {
     const doc = await Pages.exportDoc();
-    const u = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' })); this.download(u, this.fname('muse')); setTimeout(() => URL.revokeObjectURL(u), 4000);
+    const u = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' })); this.download(u, this.fname('panno')); setTimeout(() => URL.revokeObjectURL(u), 4000);
   }
 };
 
@@ -147,7 +147,7 @@ const Claude = {
 };
 
 // ===== board ↔ Claude: context, tools, action executor =====
-let AI_SYSTEM = `You are the AI inside Muse Board, an infinite-canvas whiteboard. The user talks or types to you and you change the board directly by calling edit_canvas.
+let AI_SYSTEM = `You are the AI inside Panno, an infinite-canvas whiteboard. The user talks or types to you and you change the board directly by calling edit_canvas.
 
 Coordinates: world units, x grows right, y grows DOWN. Every shape has x,y (top-left), w,h. Typical sizes: sticky 200x200; geo box 160x110; text font sizes s=16 m=24 l=36 xl=56 px; frame 640x420. Leave ~40 units of space between things. Keep layouts tidy: align to a grid, consistent spacing, no overlaps unless intended.
 

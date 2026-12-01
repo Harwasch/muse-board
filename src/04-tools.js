@@ -612,7 +612,7 @@ const Clip = {
     const shapes = sel.map(strip); const assets = {};
     shapes.forEach(s => { if (s.asset) assets[s.asset] = D.assets.get(s.asset)?.src; });
     this.buf = { shapes, assets };
-    const txt = 'muse-board:' + JSON.stringify({ shapes, assets: Object.keys(assets).length < 3 ? assets : {} });
+    const txt = 'panno:' + JSON.stringify({ shapes, assets: Object.keys(assets).length < 3 ? assets : {} });
     navigator.clipboard?.writeText(txt).catch(() => {});
     UI.toast(`Copied ${sel.length}`);
   },
@@ -631,7 +631,7 @@ const Clip = {
     const files = [...(dt?.files || [])];
     if (files.length) { for (const f of files) await addFile(f, at); return; }
     const t = dt?.getData('text/plain') || '';
-    if (t.startsWith('muse-board:')) { try { const d = JSON.parse(t.slice(11)); if (!Object.keys(d.assets || {}).length && this.buf) d.assets = this.buf.assets; this.pasteShapes(d, at); } catch {} return; }
+    if (/^(panno|muse-board):/.test(t)) { try { const d = JSON.parse(t.slice(t.indexOf(':') + 1)); if (!Object.keys(d.assets || {}).length && this.buf) d.assets = this.buf.assets; this.pasteShapes(d, at); } catch {} return; }
     if (this.buf && !t) { this.pasteShapes(this.buf, at); return; }
     if (/^https?:\/\/\S+\.(png|jpe?g|gif|webp|avif|svg)(\?\S*)?$/i.test(t.trim())) { await addImageURL(t.trim(), at); return; }
     if (t.trim()) {
@@ -645,7 +645,7 @@ const Clip = {
   }
 };
 async function addFile(f, at) {
-  if (/\.(json|muse)$/i.test(f.name)) { try { const d = JSON.parse(await f.text()); if (d.shapes || d.pages) await Pages.importDoc(d); } catch { UI.toast('Could not read that file', true); } return; }
+  if (/\.(json|muse|panno)$/i.test(f.name)) { try { const d = JSON.parse(await f.text()); if (d.shapes || d.pages) await Pages.importDoc(d); } catch { UI.toast('Could not read that file', true); } return; }
   if (f.type.startsWith('image/')) { const src = await blobToDataURL(f); return placeImage(src, at); }
   if (f.type.startsWith('video/')) { const src = await blobToDataURL(f); const id = Assets.put(null, src); const s = D.add({ type: 'video', x: at.x - 240, y: at.y - 135, w: 480, h: 270, asset: id }); Embeds.sync(); D.select([s.id]); H.commit(); }
 }

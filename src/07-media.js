@@ -341,11 +341,11 @@ Output format: first line "TITLE: <2-4 words>", then one complete HTML document 
 - Inline all CSS and JS. Fill the viewport (the box) and adapt to its size; no page scrollbars unless content needs them.
 - Dark, clean UI: background #1b1c20, text #ececef, accent #e07a55, system-ui/Inter font, rounded corners, generous spacing.
 - Sandboxed iframe: no localStorage, cookies or top navigation; keep state in memory. External scripts only from cdn.jsdelivr.net or unpkg.com with exact versions. fetch works only for CORS-open public APIs.
-- AI helpers available: await window.muse.ask(prompt) → string (Claude), await window.muse.image(prompt) → image data URL, await window.muse.board() → array of whiteboard shapes, await window.muse.add({type:'sticky'|'text', text, color}) adds to the board.
+- AI helpers available: await window.panno.ask(prompt) → string (Claude), await window.panno.image(prompt) → image data URL, await window.panno.board() → array of whiteboard shapes, await window.panno.add({type:'sticky'|'text', text, color}) adds to the board.
 - Make it genuinely work end to end, with sensible defaults and no placeholder content.`;
 const Applets = {
   wrap(html, id) {
-    const bridge = `<script>(()=>{let n=0;const P=new Map();addEventListener('message',e=>{const d=e.data;if(!d||d.__museR!==1)return;const p=P.get(d.n);if(!p)return;P.delete(d.n);d.err?p[1](new Error(d.err)):p[0](d.v)});const call=(k,a)=>new Promise((res,rej)=>{const i=++n;P.set(i,[res,rej]);parent.postMessage({__muse:1,id:${JSON.stringify(id)},n:i,k,a},'*')});window.muse={ask:p=>call('ask',String(p)),image:p=>call('image',String(p)),board:()=>call('board'),add:s=>call('add',s)};})();<\/script>`;
+    const bridge = `<script>(()=>{let n=0;const P=new Map();addEventListener('message',e=>{const d=e.data;if(!d||d.__museR!==1)return;const p=P.get(d.n);if(!p)return;P.delete(d.n);d.err?p[1](new Error(d.err)):p[0](d.v)});const call=(k,a)=>new Promise((res,rej)=>{const i=++n;P.set(i,[res,rej]);parent.postMessage({__muse:1,id:${JSON.stringify(id)},n:i,k,a},'*')});window.panno=window.muse={ask:p=>call('ask',String(p)),image:p=>call('image',String(p)),board:()=>call('board'),add:s=>call('add',s)};})();<\/script>`;
     const base = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;background:#1b1c20;color:#ececef;font-family:Inter,system-ui,sans-serif}</style>`;
     if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, m => m + base + bridge);
     if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, m => m + '<head>' + base + bridge + '</head>');

@@ -9,8 +9,8 @@ const rotPt = (p, c, a) => { const s = Math.sin(a), co = Math.cos(a), dx = p.x -
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LS = {
-  get(k, d) { try { const v = localStorage.getItem('muse:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('muse:' + k, JSON.stringify(v)); } catch {} }
+  get(k, d) { try { let v = localStorage.getItem('panno:' + k); if (v == null && (v = localStorage.getItem('muse:' + k)) != null) localStorage.setItem('panno:' + k, v); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('panno:' + k, JSON.stringify(v)); } catch {} }
 };
 function distToSeg(p, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;

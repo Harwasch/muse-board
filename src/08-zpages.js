@@ -37,7 +37,7 @@ const Pages = {
     this.render();
   },
   toggle(on = !this.show) { this.show = on; LS.set('pagesOpen', on); this.render(); },
-  title() { document.title = (this.get(this.cur)?.name || 'Untitled') + ' · Muse Board'; },
+  title() { document.title = (this.get(this.cur)?.name || 'Untitled') + ' · Panno'; },
   render() {
     this.title();
     const cr = $('#crumbs'); if (cr) cr.innerHTML = this.path().slice(0, -1).map(p => `<button class="crumb" data-id="${p.id}">${esc(p.name)}</button><span class="csep">›</span>`).join('');
@@ -174,12 +174,12 @@ const Pages = {
       this.render(); R.dirty();
     } finally { this.busy = false; }
   },
-  // ---- files: a .muse file holds every page ----
+  // ---- files: a .panno file holds every page ----
   async exportDoc() {
     if (Tools.editing) Tools.endEdit(); clearTimeout(Save.t); await Save.now();
     const docs = {};
     for (const p of this.list) { const d = await Save.getK(this.key(p.id)); if (d) docs[p.id] = d; }
-    return { v: 2, kind: 'muse-board', pages: { list: this.list, cur: this.cur }, docs };
+    return { v: 2, kind: 'panno', pages: { list: this.list, cur: this.cur }, docs };
   },
   async importDoc(d) { // adds the file's pages at the top level, keeping their tree; never overwrites
     const ids = new Map();

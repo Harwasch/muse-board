@@ -26,7 +26,7 @@ const UI = {
   init() {
     // left top
     $('#bmenu').innerHTML = icon('menu'); $('#bmenu').onclick = e => { e.stopPropagation(); this.menu(); };
-    const bn = $('#bname'); bn.onchange = () => { D.name = bn.value.trim() || 'Untitled board'; Save.soon(); document.title = D.name + ' · Muse Board'; };
+    const bn = $('#bname'); bn.onchange = () => { D.name = bn.value.trim() || 'Untitled board'; Save.soon(); document.title = D.name + ' · Panno'; };
     // history
     $('#histc').innerHTML = `<button class="ib" id="bundo" title="Undo (Ctrl+Z)">${icon('undo')}</button><button class="ib" id="bredo" title="Redo (Ctrl+Shift+Z)">${icon('redo')}</button>`;
     $('#bundo').onclick = () => H.undo(); $('#bredo').onclick = () => H.redo();
@@ -231,7 +231,8 @@ const SelBar = {
     el.hidden = false; const w = el.offsetWidth, h = el.offsetHeight, top = 64, bot = R.H - 72;
     const above = a.y - h - 38, below = c.y + 14;
     const y = above >= top ? above : below + h <= bot ? below : top;
-    const x = clamp((a.x + c.x) / 2 - w / 2, 12, R.W - w - 12);
+    const st = $('#style'), sr = st && !st.hidden && innerWidth > 600 ? st.offsetWidth + 24 : 12;
+    const x = clamp((a.x + c.x) / 2 - w / 2, 12, R.W - w - sr);
     el.style.left = x + 'px'; el.style.top = y + 'px';
   }
 };

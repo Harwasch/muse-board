@@ -1,10 +1,10 @@
 // ===== generation quality: Fast / Standard / Best, plus a per-task model pick =====
 const FAL_TASKS = [['gen', 'Generate'], ['edit', 'Edit'], ['vary', 'Variations'], ['i2v', 'Animate'], ['t2v', 'Text to video'], ['up', 'Upscale'], ['fill', 'Fill and expand'], ['cut', 'Cut out'], ['live', 'Live render'], ['stt', 'Speech to text']];
 const FAL_KNOWN = {
-  gen: ['fal-ai/flux/schnell', 'fal-ai/flux/dev', 'fal-ai/nano-banana-2', 'openai/gpt-image-2'],
-  edit: ['fal-ai/flux-pro/kontext', 'fal-ai/nano-banana-2/edit', 'fal-ai/nano-banana-pro/edit', 'openai/gpt-image-2/edit'],
+  gen: ['fal-ai/flux-2/klein/4b', 'fal-ai/flux/schnell', 'fal-ai/nano-banana-2', 'fal-ai/nano-banana-pro', 'openai/gpt-image-2'],
+  edit: ['fal-ai/flux-2-pro/edit', 'fal-ai/flux-pro/kontext', 'fal-ai/nano-banana-2/edit', 'fal-ai/nano-banana-pro/edit', 'openai/gpt-image-2/edit'],
   vary: ['fal-ai/flux/dev/redux', 'fal-ai/nano-banana-2/edit', 'openai/gpt-image-2/edit'],
-  i2v: ['bytedance/seedance-2.0/fast/image-to-video', 'bytedance/seedance-2.0/image-to-video', 'fal-ai/kling-video/v2.1/standard/image-to-video', 'fal-ai/kling-video/v3/pro/image-to-video'],
+  i2v: ['bytedance/seedance-2.0/fast/image-to-video', 'bytedance/seedance-2.0/image-to-video', 'fal-ai/kling-video/v2.1/standard/image-to-video', 'fal-ai/kling-video/v3/pro/image-to-video', 'kling/v4/image-to-video'],
   t2v: ['bytedance/seedance-2.0/fast/text-to-video', 'fal-ai/kling-video/v3/pro/text-to-video'],
   up: ['fal-ai/clarity-upscaler'], fill: ['fal-ai/flux-pro/v1/fill'], cut: ['fal-ai/birefnet/v2'], live: ['fal-ai/fast-lightning-sdxl/image-to-image'], stt: ['fal-ai/wizper']
 };
@@ -59,13 +59,13 @@ Object.assign(Fal, {
       if (/nano-banana/.test(m)) { if (task === 'gen') i.aspect_ratio = this.ar(w, h); i.resolution = T === 'best' ? '2K' : T === 'fast' ? '0.5K' : '1K'; i.num_images = 1; if (img) i.image_urls = [img]; }
       else if (/gpt-image/.test(m)) { if (task === 'gen') i.image_size = this.gptSize(w, h, T === 'best'); i.quality = T === 'best' ? 'high' : T === 'fast' ? 'low' : 'medium'; i.num_images = 1; if (img) i.image_urls = [img]; }
       else if (/redux/.test(m)) { delete i.prompt; i.image_url = img; i.image_size = sz64(w, h); i.num_images = 1; }
-      else if (/seedream|qwen-image-edit|image_urls/.test(m)) { if (img) i.image_urls = [img]; if (task === 'gen') i.image_size = sz64(w, h); }
+      else if (/seedream|qwen-image-edit|flux-2|image_urls/.test(m)) { if (img) i.image_urls = [img]; if (task === 'gen') i.image_size = sz64(w, h); }
       else { if (img) i.image_url = img; if (task === 'gen') { i.image_size = sz64(w, h); i.num_images = 1; i.enable_safety_checker = true; } }
       if (task === 'vary' && !/redux/.test(m)) i.prompt = 'A fresh variation of this image: same subject, style and palette, with a different composition and details.';
     } else if (task === 'i2v' || task === 't2v') {
       const var_ = w >= h ? '16:9' : '9:16';
       if (/seedance/.test(m)) { if (img) i.image_url = img; i.resolution = /fast/.test(m) ? (T === 'fast' ? '480p' : '720p') : '1080p'; i.duration = '5'; i.generate_audio = false; if (task === 't2v') i.aspect_ratio = var_; }
-      else if (/kling/.test(m)) { if (img) { if (/v3/.test(m)) i.start_image_url = img; else i.image_url = img; } i.duration = '5'; if (task === 't2v') i.aspect_ratio = var_; }
+      else if (/kling/.test(m)) { if (img) { if (/v3|kling\/v4/.test(m)) i.start_image_url = img; else i.image_url = img; } i.duration = '5'; if (task === 't2v') i.aspect_ratio = var_; }
       else { if (img) i.image_url = img; if (task === 't2v') i.aspect_ratio = var_; }
     } else { if (img) i.image_url = img; }
     return i;
@@ -75,6 +75,7 @@ Object.assign(Fal, {
     const m = o.model || Settings.fal(task);
     try { return await this.run(m, this.build(task, m, o), opts); }
     catch (e) {
+      if (e?.status === 404 && FAL_DEFAULTS[task] && m !== FAL_DEFAULTS[task]) { UI.toast(`${m.split('/').slice(-2).join('/')} isn't on fal.ai, used the default`, true); return this.go(task, { ...o, model: FAL_DEFAULTS[task] }, opts); }
       if (e?.status !== 422) throw e;
       const min = {}; if (o.prompt || task === 'vary') min.prompt = this.build(task, m, o).prompt || o.prompt;
       if (o.image) { if (/image_urls|nano-banana|gpt-image/.test(JSON.stringify(e.message)) || /nano-banana|gpt-image/.test(m)) min.image_urls = [o.image]; else min.image_url = o.image; }
