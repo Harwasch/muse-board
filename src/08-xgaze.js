@@ -179,15 +179,16 @@ const Lab = {
     const W = this.v.videoWidth, H = this.v.videoHeight, sw = Math.min(640, W), sh = Math.round(sw * H / W);
     this.small = Object.assign(document.createElement('canvas'), { width: sw, height: sh });
     this.res = { W, H, sw, sh }; this.frames = 0; this.t0 = performance.now(); this.lastT = -1; this.models = null; this.stats = null;
-    this.loop(); await (mode === 'record' ? this.record() : this.run());
+    this.neural = mode === 'neural'; this.loop(); await (mode === 'record' ? this.record() : this.neural ? this.neuralRec() : this.run());
   },
   loop() {
     if (!this.on) return; this.raf = requestAnimationFrame(() => this.loop());
     const v = this.v; if (!v || v.readyState < 2 || v.currentTime === this.lastT) return; this.lastT = v.currentTime;
     const now = performance.now(), { W, H, sw, sh } = this.res;
     this.small.getContext('2d').drawImage(v, 0, 0, sw, sh);
-    let rA, rB; try { rA = this.lmA.detectForVideo(this.small, now); rB = this.lmB.detectForVideo(v, now); } catch (e) { return; }
+    let rA, rB; try { rB = this.lmB.detectForVideo(v, now); if (!this.neural) rA = this.lmA.detectForVideo(this.small, now); } catch (e) { return; }
     const rC = Iris.apply(rB, v, W, H); this.rC = rC;
+    if (this.neural) { this.frames++; if (this.rec) this.recFrame(rB, null, now); return; }
     const F = [Vision.features(rA, { videoWidth: sw, videoHeight: sh }), Vision.features(rB, v), Vision.features(rC, v)];
     this.frames++;
     if (this.rec) this.recFrame(rB, F[1], now);
@@ -293,21 +294,73 @@ const Lab = {
     this.recDone = R0; this.panel('Checking the recording'); await sleep(30);
     this.recAnalyze(R0); this.recPanel();
   },
+  // ---- neural recording: ~4.5 min, 25 dots edge to edge, eyes on each dot while the head keeps moving,
+  // so head pose is not tied to where you look; full 478 landmarks, all blendshapes, head matrix, eye crops ----
+  async neuralRec() {
+    this.models = null; $('#labpanel').hidden = true; $$('#lab .ld').forEach(d => d.hidden = true);
+    const R0 = this.rec = { t0: performance.now(), frames: [], S: [], n: 0, ph: 'intro', tag: '', dot: null, hold: false, full: true, stop: false };
+    const go = () => this.on && !R0.stop, wait = async ms => { const e = performance.now() + ms; while (go() && performance.now() < e) await sleep(Math.min(100, e - performance.now())); };
+    const el = $('#lab'), msg = $('#labmsg'), dot = document.createElement('div'); dot.className = 'pt'; el.appendChild(dot); dot.hidden = true;
+    const say = async (t, ms) => { msg.className = 'msg'; msg.textContent = t; dot.hidden = true; await wait(ms); msg.textContent = ''; dot.hidden = false; };
+    const top = t => { msg.className = 'msg top'; msg.textContent = t; };
+    const at = (fx, fy) => { R0.dot = [fx, fy]; dot.style.left = fx * innerWidth + 'px'; dot.style.top = fy * innerHeight + 'px'; };
+    const hold = async (fx, fy, ph, tag, settle, ms) => {
+      at(fx, fy); R0.hold = false; R0.ph = ph; R0.tag = tag; dot.classList.remove('run'); dot.style.transform = 'scale(1.5)';
+      await wait(settle); if (!go()) return;
+      dot.style.transform = 'scale(.6)'; dot.style.setProperty('--d', ms + 'ms'); void dot.offsetWidth; dot.classList.add('run');
+      R0.hold = true; await wait(ms); R0.hold = false; dot.classList.remove('run');
+    };
+    const MOVES = [['circle', 'Circle your head slowly'], ['lean', 'Lean in and back slowly'], ['turn', 'Turn your head side to side'], ['nod', 'Nod slowly up and down']];
+    try {
+      await say('Neural recording, about 4½ minutes. Keep your eyes on the dot and keep your head moving as asked. Esc ends early', 3200);
+      const xs = [.03, .26, .5, .74, .97], ys = [.05, .27, .5, .73, .95], pts = [];
+      ys.forEach(fy => xs.forEach(fx => pts.push([fx, fy]))); pts.sort(() => Math.random() - .5);
+      for (let i = 0; i < pts.length && go(); i++) {
+        const [tag, t] = MOVES[(i + Math.floor(Math.random() * 4)) % 4];
+        top(`${i + 1} / ${pts.length} · ${t}`); await hold(...pts[i], 'move', tag, 700, 8000);
+      }
+      if (go()) await say('Now keep your head still', 1500);
+      const still = [[.5, .5], [.03, .05], [.97, .05], [.97, .95], [.03, .95], [.5, .05], [.97, .5], [.5, .95], [.03, .5]];
+      for (let i = 0; i < still.length && go(); i++) { top(`Head still · ${i + 1} / ${still.length}`); await hold(...still[i], 'still', 'still', 600, 1200); }
+      if (go()) await say('Last: look at each dot and move naturally', 1500);
+      for (let i = 0; i < 14 && go(); i++) { top(`Natural · ${i + 1} / 14`); await hold(.03 + Math.random() * .94, .05 + Math.random() * .9, 'free', 'free', 600, 1500); }
+    } finally { dot.remove(); msg.className = 'msg'; msg.textContent = ''; this.rec = null; }
+    if (!this.on) return;
+    this.recDone = R0; this.recRows = null; this.neuralPanel();
+  },
+  neuralPanel() {
+    const p = $('#labpanel'), R0 = this.recDone, F = R0.frames, n = F.length, found = F.filter(f => f.L16).length;
+    const yaw = [], pitch = [], dist = [];
+    F.forEach(f => { const M = f.M; if (!M) return; yaw.push(Math.atan2(M[8], M[10]) * 57.3); pitch.push(Math.asin(Math.max(-1, Math.min(1, -M[9]))) * 57.3); dist.push(-M[14]); });
+    const rg = a => { if (!a.length) return '–'; a.sort((x, y) => x - y); return `${Math.round(a[Math.floor(a.length * .05)])} to ${Math.round(a[Math.floor(a.length * .95)])}`; };
+    const secs = (F.at(-1)?.t || 0) / 1000;
+    p.hidden = false;
+    p.innerHTML = `<div class="lh">Neural recording<span>${Math.round(secs)} s · ${n} frames · ${Math.round(n / Math.max(1, secs))} fps</span></div>
+      <table class="rt"><tr><td>Face found</td><td><b>${Math.round(found / Math.max(1, n) * 100)}%</b></td></tr><tr><td>Turn (°)</td><td><b>${rg(yaw)}</b></td></tr><tr><td>Tilt (°)</td><td><b>${rg(pitch)}</b></td></tr><tr><td>Distance (cm)</td><td><b>${rg(dist)}</b></td></tr></table>
+      <div class="lb"><button class="btn pri" id="labsave">Save recording</button><button class="btn" id="labclose">Close</button></div>`;
+    $('#labsave').onclick = () => this.recSave(); $('#labclose').onclick = () => this.close();
+  },
   REC_IDX: [1, 2, 4, 6, 8, 9, 10, 152, 168, 234, 454, 127, 356, 61, 291, 199, 33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246, 263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477],
   recFrame(r, F, now) {
     const R0 = this.rec, L = r.faceLandmarks?.[0], M = r.facialTransformationMatrixes?.[0]?.data, q = v => +v.toFixed(5);
     const fr = { t: Math.round(now - R0.t0), ph: R0.ph, tag: R0.tag, hold: R0.hold ? 1 : 0 };
     if (R0.dot) fr.dot = R0.dot.map(v => +v.toFixed(4));
-    if (L && L.length >= 478) {
+    if (L && L.length >= 478 && R0.full) {
+      const a = new Int16Array(478 * 3); for (let i = 0; i < 478; i++) { a[i * 3] = Math.round(L[i].x * 2e4); a[i * 3 + 1] = Math.round(L[i].y * 2e4); a[i * 3 + 2] = Math.round(L[i].z * 2e4); }
+      fr.L16 = this.b64(new Uint8Array(a.buffer));
+      const Lc = this.rC?.faceLandmarks?.[0]; if (Lc) fr.ic = [468, 473].flatMap(i => [q(Lc[i].x), q(Lc[i].y)]);
+      if (R0.n % 2 === 0) fr.crop = [this.crop(L, 33, 133), this.crop(L, 362, 263)];
+    } else if (L && L.length >= 478) {
       fr.L = this.REC_IDX.flatMap(i => [q(L[i].x), q(L[i].y), q(L[i].z)]);
       const Lc = this.rC?.faceLandmarks?.[0]; if (Lc) fr.ic = [468, 473].flatMap(i => [q(Lc[i].x), q(Lc[i].y)]);
       if (R0.n % 2 === 0) fr.crop = [this.crop(L, 33, 133), this.crop(L, 362, 263)];
     }
     if (M) fr.M = Array.from(M, q);
-    const bs = {}; (r.faceBlendshapes?.[0]?.categories || []).forEach(c => { if (/^eye/.test(c.categoryName)) bs[c.categoryName] = +c.score.toFixed(3); }); fr.bs = bs;
+    const bs = {}; (r.faceBlendshapes?.[0]?.categories || []).forEach(c => { if (R0.full || /^eye/.test(c.categoryName)) bs[c.categoryName] = +c.score.toFixed(3); }); fr.bs = bs;
     R0.frames.push(fr); R0.n++;
-    if (F && !F.blink && R0.hold && R0.dot) R0.S.push({ F, y: R0.dot, ph: R0.ph, tag: R0.tag });
+    if (!R0.full && F && !F.blink && R0.hold && R0.dot) R0.S.push({ F, y: R0.dot, ph: R0.ph, tag: R0.tag });
   },
+  b64(u) { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); },
   crop(L, a, b) { // 60×36 grayscale, eye corners level, 1.6× the corner distance wide; base64
     const { W, H } = this.res, ax = L[a].x * W, ay = L[a].y * H, bx = L[b].x * W, by = L[b].y * H;
     const cw = 60, ch = 36, d = Math.hypot(bx - ax, by - ay) || 1, sc = cw / (1.6 * d);
@@ -343,12 +396,14 @@ const Lab = {
   },
   async recSave() {
     const R0 = this.recDone; if (!R0) return;
-    const doc = { kind: 'panno-gaze-recording', v: 1, at: new Date().toISOString(), screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, video: { W: this.res.W, H: this.res.H }, fov: Vision.FOV,
+    const doc = R0.full ? { kind: 'panno-gaze-neural', v: 1, at: new Date().toISOString(), screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, video: { W: this.res.W, H: this.res.H }, fov: Vision.FOV,
+      L16: { points: 478, xyz: 3, scale: 2e4, type: 'int16 little-endian, base64' }, crop: { w: 60, h: 36, widthOverCorners: 1.6, eyes: [[33, 133], [362, 263]], every: 2 }, frames: R0.frames }
+    : { kind: 'panno-gaze-recording', v: 1, at: new Date().toISOString(), screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, video: { W: this.res.W, H: this.res.H }, fov: Vision.FOV,
       idx: this.REC_IDX, crop: { w: 60, h: 36, widthOverCorners: 1.6, eyes: [[33, 133], [362, 263]], every: 2 }, summary: this.recRows, frames: R0.frames };
     let blob = new Blob([JSON.stringify(doc)], { type: 'application/json' }), ext = 'json';
     if (typeof CompressionStream !== 'undefined') { try { blob = await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(); ext = 'json.gz'; } catch {} }
     const d = new Date(), z = n => String(n).padStart(2, '0'), u = URL.createObjectURL(blob);
-    Exporter.download(u, `panno-gaze-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.${ext}`); setTimeout(() => URL.revokeObjectURL(u), 8000);
+    Exporter.download(u, `panno-gaze-${R0.full ? 'neural-' : ''}${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.${ext}`); setTimeout(() => URL.revokeObjectURL(u), 8000);
     UI.toast(`Saved (${(blob.size / 1e6).toFixed(1)} MB). Send it to Claude in your chat.`);
   },
   close() {
@@ -358,4 +413,4 @@ const Lab = {
     $('#lab').hidden = true; $('#labpanel').hidden = true; $$('#lab .ld').forEach(d => d.hidden = true); $('#lab .pt')?.remove();
   }
 };
-addEventListener('keydown', e => { if (e.key === 'Escape' && Lab.on) Lab.close(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && Lab.on) { if (Lab.rec?.full) Lab.rec.stop = true; else Lab.close(); } });

@@ -45,7 +45,7 @@ const Settings = {
       <div class="fld"><label>Voice</label><select data-k="voice"><option value="">Default</option>${voices.map(v => `<option ${g('voice') === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
       <div class="fld"><label>Wake word for always-on mic</label><input data-k="wake" placeholder="none" value="${esc(g('wake'))}"></div>
       <h3>Canvas</h3>${tg('wheelZoom', 'Mouse wheel zooms')}${tg('snapGrid', 'Snap to grid')}
-      <h3>Camera</h3><div class="row"><button class="btn" id="srecal">Calibrate eyes</button><button class="btn" id="smore">Add calibration</button><button class="btn${Vision.glasses ? ' on' : ''}" id="sglass">Glasses</button><button class="btn" id="scal">Calibration lab</button><button class="btn" id="slab">Tracking lab</button><button class="btn" id="srec">Record gaze</button></div>
+      <h3>Camera</h3><div class="row"><button class="btn" id="srecal">Calibrate eyes</button><button class="btn" id="smore">Add calibration</button><button class="btn${Vision.glasses ? ' on' : ''}" id="sglass">Glasses</button><button class="btn" id="scal">Calibration lab</button><button class="btn" id="slab">Tracking lab</button><button class="btn" id="srec">Record gaze</button><button class="btn" id="snrec">Neural recording</button></div>
       <h3>Images & video</h3><div class="row" style="gap:10px;align-items:center">${Tiers.seg('stier')}<button class="btn" id="smodels">Models</button></div>
       <div class="btns"><button class="btn" id="scancel">Cancel</button><button class="btn pri" id="ssave">Save</button></div>`, c => {
       c.querySelectorAll('[data-t]').forEach(el => el.onclick = () => el.classList.toggle('on'));
@@ -56,6 +56,7 @@ const Settings = {
       $('#scal', c).onclick = () => { this.closeSave(c); CalLab.open(); };
       $('#slab', c).onclick = () => { this.closeSave(c); Lab.open(); };
       $('#srec', c).onclick = () => { this.closeSave(c); Lab.open('record'); };
+      $('#snrec', c).onclick = () => { this.closeSave(c); Lab.open('neural'); };
       $('#scancel', c).onclick = () => UI.closeModal();
       $('#ssave', c).onclick = () => { this.closeSave(c); UI.toast('Saved'); };
       if (focus) c.querySelector(`[data-k="${focus}"]`)?.focus();
