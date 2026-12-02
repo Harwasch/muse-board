@@ -3332,6 +3332,7 @@ Refer to what is actually in the image.`, { model: 'claude-haiku-5-5', effort: '
 const MP_VER = '1.2.2';
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
 const MP_MODELS = 'https://storage.googleapis.com/mediapipe-models';
+const GAZE_BS = ['eyeLookDownLeft', 'eyeLookDownRight', 'eyeLookInLeft', 'eyeLookInRight', 'eyeLookOutLeft', 'eyeLookOutRight', 'eyeLookUpLeft', 'eyeLookUpRight', 'eyeSquintLeft', 'eyeSquintRight', 'eyeWideLeft', 'eyeWideRight'];
 const BS_NAMES = ['eyeLookUpLeft', 'eyeLookDownLeft', 'eyeLookInLeft', 'eyeLookOutLeft', 'eyeLookUpRight', 'eyeLookDownRight', 'eyeLookInRight', 'eyeLookOutRight', 'eyeBlinkLeft', 'eyeBlinkRight'];
 
 // small linear algebra for ridge regression
@@ -3353,7 +3354,7 @@ function ridge(X, Y, lam) {
 
 const Vision = {
   gaze: false, hands: false, stream: null, vis: null, fs: null, face: null, hand: null, raf: 0, lastT: 0, loading: null, starting: null,
-  feat: null, featT: 0, gp: null, gt: 0, fx: new OneEuro(.5, .006), fy: new OneEuro(.5, .006), bias: { x: 0, y: 0 },
+  feat: null, featT: 0, recent: [], data: LS.get('gazeData', null), refitT: 0, gp: null, gt: 0, fx: new OneEuro(.5, .006), fy: new OneEuro(.5, .006), bias: { x: 0, y: 0 },
   model: LS.get('gazeModel3d', null), hq: LS.get('gazeHQ', false), calib: null, preview: LS.get('camPreview', true),
 
   async toggle(kind) {
@@ -3485,7 +3486,7 @@ const Vision = {
     const eyes = [eye(33, 133, 159, 145, 468), eye(362, 263, 386, 374, 473)];
     if (!eyes[0] && !eyes[1]) return { blink: true };
     const W = v.videoWidth, Hh = v.videoHeight;
-    return { eyes, ax, ay, n, Dz, pts: [{ x: L[468].x * W, y: L[468].y * Hh }, { x: L[473].x * W, y: L[473].y * Hh }] };
+    return { eyes, ax, ay, n, T, Dz, bs: GAZE_BS.map(k => bs[k] || 0), pts: [{ x: L[468].x * W, y: L[468].y * Hh }, { x: L[473].x * W, y: L[473].y * Hh }] };
   },
   // gaze ray → point on the camera plane, in cm
   // iris offset in the head's own frame, in cm of a 3 cm-wide eye. The iris sits p cm proud of the
@@ -3563,14 +3564,16 @@ const Vision = {
   predict(F) {
     const m = this.model; if (!m?.q || !F?.eyes) return null;
     const p = this.ray(F, m.q); if (!p) return null;
-    const fr = this.toFrac(m.A, p); return { x: fr[0] * innerWidth, y: fr[1] * innerHeight };
+    let fr = this.toFrac(m.A, p);
+    if (m.lin && m.mix) { const l = this.linPred(m.lin, F); if (l) fr = [fr[0] + m.mix * (l[0] - fr[0]), fr[1] + m.mix * (l[1] - fr[1])]; }
+    return { x: fr[0] * innerWidth, y: fr[1] * innerHeight };
   },
   onFace(r, v, g) {
     if (this.hq) r = Iris.apply(r, v, v.videoWidth, v.videoHeight);
     const F = this.features(r, v); if (!F) return;
     if (g && F.pts) { g.fillStyle = '#e07a55'; F.pts.forEach(p => { g.beginPath(); g.arc(p.x, p.y, 3, 0, 7); g.fill(); }); }
     if (F.blink) return;
-    this.feat = F; this.featT = performance.now();
+    this.feat = F; this.featT = performance.now(); this.recent.push({ F, t: this.featT }); if (this.recent.length > 12) this.recent.shift();
     if (this.calib?.collect) this.calib.samples.push({ F, y: this.calib.target, t: performance.now() });
     const p = this.predict(F); if (!p) return;
     const o = GazeFilter.f({ x: p.x + this.bias.x, y: p.y + this.bias.y }, performance.now() / 1000);
@@ -3579,18 +3582,82 @@ const Vision = {
   },
   gazeWorld() { return this.gaze && this.gp && performance.now() - this.gt < 700 ? R.toWorld(this.gp) : null; },
   // A click is a label only when the eyes had already settled near it: a fixation of 200 ms or more,
-  // within about 2.5× the calibration error. Only a small shared offset is learned, so a click made
-  // while looking elsewhere is ignored and a few odd ones can't drag the model.
+  // within about 2.5× the tested error. The last few frames before the click become labelled samples,
+  // and the whole model is refit with them (shifting by a shared offset made free-look error worse on
+  // a real recording: head pose, not a constant offset, drives most of the error).
   nudge(sp) {
-    if (!this.gaze || !this.gp || performance.now() - this.gt > 200 || (this.fixDur || 0) < .2) return;
-    const err = Math.max(110, 2.5 * (this.model?.medPx || 50)), ex = sp.x - this.gp.x, ey = sp.y - this.gp.y;
-    if (Math.hypot(ex, ey) > err) return;
-    const k = .15, cap = err; this.bias.x = clamp(this.bias.x + k * ex, -cap, cap); this.bias.y = clamp(this.bias.y + k * ey, -cap, cap);
-    GazeFilter.shift(k * ex, k * ey); this.nudges = (this.nudges || 0) + 1;
+    if (!this.gaze || !this.gp || this.calib || !this.model?.q || performance.now() - this.gt > 200 || (this.fixDur || 0) < .2) return;
+    const err = clamp(2.5 * (this.model.test || this.model.medPx || 120), 220, 600);
+    if (Math.hypot(sp.x - this.gp.x, sp.y - this.gp.y) > err) return;
+    const now = performance.now(), y = [sp.x / innerWidth, sp.y / innerHeight];
+    const S = this.recent.filter(r => now - r.t < 260).slice(-4).map(r => ({ F: this.slim(r.F), y }));
+    if (!S.length) return;
+    const D = this.data || (this.data = { cal: [], clicks: [], free: null });
+    D.clicks.push({ at: Date.now(), S }); D.clicks = D.clicks.filter(c => Date.now() - c.at < 14 * 864e5).slice(-40);
+    this.nudges = (this.nudges || 0) + 1; this.saveData();
+    clearTimeout(this.refitT); this.refitT = setTimeout(() => this.refit(), 400);
+  },
+  slim(F) { // what the models need from a frame, rounded so a few hundred fit in storage
+    const r = a => a.map(v => Math.round(v * 1e4) / 1e4);
+    return { eyes: F.eyes.map(e => e && { d: r(e.d), s: Math.round(e.s * 1e4) / 1e4, E: r(e.E) }), ax: r(F.ax), ay: r(F.ay), n: r(F.n), T: r(F.T || [0, 0, -F.Dz]), Dz: Math.round(F.Dz * 100) / 100, bs: r(F.bs || GAZE_BS.map(() => 0)) };
+  },
+  saveData() { // trims the calibration samples if storage is full
+    for (let i = 0; i < 3; i++) { try { localStorage.setItem('panno:gazeData', JSON.stringify(this.data)); return; } catch (e) { this.data.cal = this.data.cal.slice(-Math.floor(this.data.cal.length / 2)); } }
+  },
+  keepCal(S) { // spread up to 300 calibration samples across the session
+    const k = Math.max(1, S.length / 300); const out = []; for (let i = 0; i < S.length && out.length < 300; i += k) out.push(S[Math.floor(i)]);
+    this.data = { cal: out.map(s => ({ F: this.slim(s.F), y: s.y })), clicks: [], free: null }; this.saveData();
+  },
+  // ---- the learned (linear) half: ridge on head-frame iris offsets, head pose and eye blendshapes.
+  // On a real recording it beat the 3D model (≈165 vs 250 px) once there was enough head-pose variety,
+  // and did far worse with little; so it only joins in once clicks have given it variety and it wins
+  // on clicks it hasn't seen.
+  linX(F) {
+    const h0 = F.eyes[0] && this.headOff(F, F.eyes[0], .4), h1 = F.eyes[1] && this.headOff(F, F.eyes[1], .4);
+    if (!h0 && !h1) return null; const a = h0 || h1, b = h1 || h0, h = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const n = F.n, T = F.T || [0, 0, -F.Dz], Dz = F.Dz, E = F.eyes.filter(Boolean).reduce((s, e, _, A) => [s[0] + e.E[0] / A.length, s[1] + e.E[1] / A.length], [0, 0]);
+    const yaw = n[0] / n[2], pit = n[1] / n[2];
+    return [[...a, ...b, ...n, ...F.ax, F.ay[0], F.ay[1], ...T, Dz],
+      [E[0], E[1], Dz * yaw, Dz * pit, Dz * h[0], Dz * h[1], h[0], h[1], yaw, pit, Dz, F.ax[1], ...(F.bs || GAZE_BS.map(() => 0))]];
+  },
+  linFit(S, lam = 10) {
+    const X = S.map(s => this.linX(s.F)), ok = S.map((_, i) => i).filter(i => X[i]); if (ok.length < 40) return null;
+    return [0, 1].map(k => {
+      const R = ok.map(i => X[i][k]), p = R[0].length, mu = Array(p).fill(0), sd = Array(p).fill(0);
+      R.forEach(r => r.forEach((v, j) => mu[j] += v / R.length)); R.forEach(r => r.forEach((v, j) => sd[j] += (v - mu[j]) ** 2 / R.length));
+      for (let j = 0; j < p; j++) sd[j] = Math.sqrt(sd[j]) || 1;
+      const Z = R.map(r => [1, ...r.map((v, j) => (v - mu[j]) / sd[j])]);
+      // ridge() leaves the first column unpenalised; scale λ to match per-sample ridge on standardised data
+      return { mu, sd, W: ridge(Z, ok.map(i => S[i].y), lam) };
+    });
+  },
+  linPred(L, F) {
+    const X = this.linX(F); if (!X) return null; let x = 0, y = 0;
+    L.forEach((m, k) => { const z = [1, ...X[k].map((v, j) => (v - m.mu[j]) / m.sd[j])]; z.forEach((v, j) => { x += v * m.W[j][0] / 2; y += v * m.W[j][1] / 2; }); });
+    return [x, y];
+  },
+  refit() {
+    const D = this.data, m0 = this.model; if (!D || !m0?.q || this.calib) return;
+    const W = innerWidth, Hh = innerHeight, cl = D.clicks.flatMap(c => c.S);
+    if (!D.cal.length && D.clicks.length < 5) return;
+    const set = (cal, groups) => [...cal, ...groups.flatMap(c => [...c.S, ...c.S, ...c.S])]; // clicks count 3×
+    const free = D.free && D.clicks.length < 8 ? D.free : null;
+    const g = this.fit(set(D.cal, D.clicks), W, Hh, { q0: m0.q, free }); if (!g) return;
+    let lin = null, mix = 0;
+    if (D.clicks.length >= 10) { // let the linear half in only if it wins on the last 3 clicks, left out of its fit
+      const hold = D.clicks.slice(-3), rest = D.clicks.slice(0, -3), g2 = this.fit(set(D.cal, rest), W, Hh, { q0: m0.q, free }), l2 = g2 && this.linFit(set(D.cal, rest));
+      if (l2) {
+        const errAt = w => hold.map(c => { let sx = 0, sy = 0, n = 0; c.S.forEach(s => { const p = this.ray(s.F, g2.q); if (!p) return; let f = this.toFrac(g2.A, p); const l = this.linPred(l2, s.F); if (l) f = [f[0] + w * (l[0] - f[0]), f[1] + w * (l[1] - f[1])]; sx += f[0]; sy += f[1]; n++; }); return n ? Math.hypot((sx / n - c.S[0].y[0]) * W, (sy / n - c.S[0].y[1]) * Hh) : 1e9; }).sort((a, b) => a - b)[1];
+        const e0 = errAt(0), cand = [.5, 1].map(w => [w, errAt(w)]).sort((a, b) => a[1] - b[1])[0];
+        if (cand[1] < .9 * e0) { mix = cand[0]; lin = this.linFit(set(D.cal, D.clicks)); }
+      }
+    }
+    this.model = { ...m0, q: g.q, A: g.A, medPx: g.medPx, deg: g.deg, lin, mix: lin ? mix : 0, clicks: D.clicks.length };
+    LS.set('gazeModel3d', this.model);
   },
   setHQ(on, model) {
     this.hq = !!on; LS.set('gazeHQ', this.hq);
-    if (model) { this.model = { ...model, hq: this.hq }; LS.set('gazeModel3d', this.model); this.bias = { x: 0, y: 0 }; GazeFilter.reset(); }
+    if (model) { this.model = { ...model, hq: this.hq }; LS.set('gazeModel3d', this.model); this.data = null; LS.set('gazeData', null); this.bias = { x: 0, y: 0 }; GazeFilter.reset(); }
     if (this.stream) { this.release(); if (this.gaze || this.hands) this.start(); }
   },
   // ---- calibration ----
@@ -3678,10 +3745,17 @@ const Vision = {
     cands.sort((a, b) => medOf(a.te) - medOf(b.te));
     let { m, te, S: base } = cands[0]; const med = te.length ? medOf(te) : m.medPx;
     const bad = te.filter(t => t.e > Math.max(80, 2 * med));
+    // the linear half joins only if it beats the 3D model on the test dots (it needs plenty of head movement)
+    let lin = null, mix = 0; const l0 = this.linFit(base);
+    if (l0 && test.length) {
+      const errW = w => { const by = new Map(); test.forEach(s => { const p = this.ray(s.F, m.q); if (!p) return; let f = this.toFrac(m.A, p); const l = this.linPred(l0, s.F); if (l) f = [f[0] + w * (l[0] - f[0]), f[1] + w * (l[1] - f[1])]; const k = s.y.join(), g = by.get(k) || { y: s.y, x: 0, z: 0, n: 0 }; g.x += f[0]; g.z += f[1]; g.n++; by.set(k, g); }); return medOf([...by.values()].map(g => ({ e: Math.hypot((g.x / g.n - g.y[0]) * innerWidth, (g.z / g.n - g.y[1]) * innerHeight) }))); };
+      const c = [.5, 1].map(w => [w, errW(w)]).sort((a, b) => a[1] - b[1])[0]; if (c[1] < .9 * med) { mix = c[0]; lin = 1; }
+    }
     const all = [...base, ...test]; const m2 = this.fit(all); if (m2) m = m2; // then learn from them too
+    if (lin) { m.lin = this.linFit(all); m.mix = mix; }
     m.test = med; m.testDeg = (m.deg || 0) * med / (m.medPx || 1);
     m.hq = !!this.hq; m.at = Date.now(); m.touched = Date.now(); m.lag = lag; m.pursuit = base === withPur;
-    this.model = m; LS.set('gazeModel3d', m); this.bias = { x: 0, y: 0 }; GazeFilter.reset();
+    this.model = m; LS.set('gazeModel3d', m); this.keepCal(all); this.bias = { x: 0, y: 0 }; GazeFilter.reset();
     UI.toast(`Eyes calibrated · tested at about ${Math.round(med)} px (${m.testDeg.toFixed(1)}°)${bad.length ? ` · ${bad.length} weak spot${bad.length > 1 ? 's' : ''} added to the fit` : ''}`);
   },
   async touchUp() {
@@ -3693,7 +3767,9 @@ const Vision = {
     this.calibClose(C); if (C.cancel) return;
     const m = this.fit(S, innerWidth, innerHeight, { q0: this.model.q, free: [6] });
     if (!m) { UI.toast("Couldn't see your eyes well enough for the touch-up", true); return; }
-    this.model = { ...this.model, q: m.q, A: m.A, touched: Date.now() }; LS.set('gazeModel3d', this.model); this.bias = { x: 0, y: 0 }; GazeFilter.reset();
+    this.model = { ...this.model, q: m.q, A: m.A, touched: Date.now(), lin: null, mix: 0 }; LS.set('gazeModel3d', this.model);
+    // the screen moved: old samples describe the old setup, so the touch-up dots become the base and clicks refit the screen map first
+    this.data = { cal: S.map(s => ({ F: this.slim(s.F), y: s.y })), clicks: [], free: [6] }; this.saveData(); this.bias = { x: 0, y: 0 }; GazeFilter.reset();
     UI.toast(`Touched up · about ${Math.round(m.medPx)} px`);
   },
 
