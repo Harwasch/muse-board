@@ -160,6 +160,10 @@ input[type=range]{padding:0;border:0;background:none;width:100%;accent-color:var
 #calib .pt{position:absolute;width:28px;height:28px;margin:-14px;border-radius:50%;background:var(--ai);box-shadow:0 0 0 6px color-mix(in srgb,var(--ai) 30%,transparent);transition:transform .2s}
 #calib .msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:18px;color:var(--mut);text-align:center;max-width:90vw}
 #calib .msg.top{top:7%}
+#calbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:var(--panel,var(--bg));padding:8px 10px 8px 16px;border-radius:12px;box-shadow:0 2px 14px rgba(0,0,0,.25)}
+#calbar[hidden]{display:none}
+#sglass.on{background:var(--ai);color:#fff;border-color:var(--ai)}
+#calres{color:var(--ink);font-variant-numeric:tabular-nums;margin-right:6px;white-space:nowrap}
 #lab{position:fixed;inset:0;z-index:72;background:var(--bg)}
 #lab[hidden]{display:none}
 #lab .pt{position:absolute;width:28px;height:28px;margin:-14px;border-radius:50%;background:var(--ai);box-shadow:0 0 0 6px color-mix(in srgb,var(--ai) 30%,transparent);transition:transform .2s}
@@ -304,7 +308,7 @@ body.ttopen #tools,body.ttopen #draftbar{display:none}
 <div id="voice" hidden></div>
 <div id="vtext" class="panel" hidden></div>
 <div id="cam" class="panel" hidden><video id="camv" playsinline muted></video><canvas id="camc"></canvas></div>
-<div id="calib" hidden><div class="msg" id="calmsg"></div></div>
+<div id="calib" hidden><div class="msg" id="calmsg"></div><div id="calbar" hidden><span id="calres"></span><button class="btn" id="calmore">Keep going</button><button class="btn pri" id="caldone">Done</button></div></div>
 <div id="search" class="panel" hidden></div>
 <div id="live" class="panel" hidden></div>
 <div id="hcur" hidden></div>

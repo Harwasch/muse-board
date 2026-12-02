@@ -253,7 +253,7 @@ const Lab = {
       <table><tr><th></th><th>Accuracy</th><th>Jitter</th></tr>${LAB_VARIANTS.map(([k, name, col], i) => `<tr${i === bestI ? ' class="best"' : ''}><td><i style="background:${col}"></i>${name}</td><td>${fmt(S[i]?.acc)} px</td><td>${fmt(S[i]?.jit)} px</td></tr>`).join('')}</table>
       <div class="lb"><button class="btn" id="labagain">Run again</button><button class="btn" id="labrec">Record for tuning</button>${bestI === 2 ? '<button class="btn pri" id="labuse">Use iris fit</button>' : ''}<button class="btn" id="labclose">Close</button></div>`;
     $('#labagain').onclick = () => this.run(); $('#labclose').onclick = () => this.close(); $('#labrec').onclick = () => this.record();
-    const u = $('#labuse'); if (u) u.onclick = () => { Vision.setHQ(true, this.models[2]); this.close(); UI.toast('Iris fit on, calibrated'); };
+    const u = $('#labuse'); if (u) u.onclick = () => { this.close(); Vision.setHQ(true); UI.toast('Iris fit on'); };
   },
   // ---- recording for tuning: ~90 s of face points, head pose and small eye crops while you look at
   // known dots under deliberate head moves; saved as a file so models can be compared on real data ----

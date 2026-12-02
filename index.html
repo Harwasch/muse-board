@@ -165,6 +165,10 @@ input[type=range]{padding:0;border:0;background:none;width:100%;accent-color:var
 #calib .pt{position:absolute;width:28px;height:28px;margin:-14px;border-radius:50%;background:var(--ai);box-shadow:0 0 0 6px color-mix(in srgb,var(--ai) 30%,transparent);transition:transform .2s}
 #calib .msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:18px;color:var(--mut);text-align:center;max-width:90vw}
 #calib .msg.top{top:7%}
+#calbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:var(--panel,var(--bg));padding:8px 10px 8px 16px;border-radius:12px;box-shadow:0 2px 14px rgba(0,0,0,.25)}
+#calbar[hidden]{display:none}
+#sglass.on{background:var(--ai);color:#fff;border-color:var(--ai)}
+#calres{color:var(--ink);font-variant-numeric:tabular-nums;margin-right:6px;white-space:nowrap}
 #lab{position:fixed;inset:0;z-index:72;background:var(--bg)}
 #lab[hidden]{display:none}
 #lab .pt{position:absolute;width:28px;height:28px;margin:-14px;border-radius:50%;background:var(--ai);box-shadow:0 0 0 6px color-mix(in srgb,var(--ai) 30%,transparent);transition:transform .2s}
@@ -312,7 +316,7 @@ body.ttopen #tools,body.ttopen #draftbar{display:none}
 <div id="voice" hidden></div>
 <div id="vtext" class="panel" hidden></div>
 <div id="cam" class="panel" hidden><video id="camv" playsinline muted></video><canvas id="camc"></canvas></div>
-<div id="calib" hidden><div class="msg" id="calmsg"></div></div>
+<div id="calib" hidden><div class="msg" id="calmsg"></div><div id="calbar" hidden><span id="calres"></span><button class="btn" id="calmore">Keep going</button><button class="btn pri" id="caldone">Done</button></div></div>
 <div id="search" class="panel" hidden></div>
 <div id="live" class="panel" hidden></div>
 <div id="hcur" hidden></div>
@@ -1964,12 +1968,13 @@ const Settings = {
       <div class="fld"><label>Voice</label><select data-k="voice"><option value="">Default</option>${voices.map(v => `<option ${g('voice') === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
       <div class="fld"><label>Wake word for always-on mic</label><input data-k="wake" placeholder="none" value="${esc(g('wake'))}"></div>
       <h3>Canvas</h3>${tg('wheelZoom', 'Mouse wheel zooms')}${tg('snapGrid', 'Snap to grid')}
-      <h3>Camera</h3><div class="row"><button class="btn" id="srecal">Calibrate eyes</button><button class="btn" id="stouch">Quick touch-up</button><button class="btn" id="slab">Tracking lab</button><button class="btn" id="srec">Record gaze</button></div>
+      <h3>Camera</h3><div class="row"><button class="btn" id="srecal">Calibrate eyes</button><button class="btn" id="smore">Add calibration</button><button class="btn${Vision.glasses ? ' on' : ''}" id="sglass">Glasses</button><button class="btn" id="slab">Tracking lab</button><button class="btn" id="srec">Record gaze</button></div>
       <h3>Images & video</h3><div class="row" style="gap:10px;align-items:center">${Tiers.seg('stier')}<button class="btn" id="smodels">Models</button></div>
       <div class="btns"><button class="btn" id="scancel">Cancel</button><button class="btn pri" id="ssave">Save</button></div>`, c => {
       c.querySelectorAll('[data-t]').forEach(el => el.onclick = () => el.classList.toggle('on'));
       $('#srecal', c).onclick = () => { this.closeSave(c); Vision.calibrate(); };
-      $('#stouch', c).onclick = () => { this.closeSave(c); Vision.touchUp(); };
+      $('#smore', c).onclick = () => { this.closeSave(c); Vision.calibMore(); };
+      $('#sglass', c).onclick = e => { e.currentTarget.classList.toggle('on'); Vision.setGlasses(e.currentTarget.classList.contains('on')); };
       Tiers.bind(c); $('#smodels', c).onclick = () => { this.closeSave(c); Tiers.models(); };
       $('#slab', c).onclick = () => { this.closeSave(c); Lab.open(); };
       $('#srec', c).onclick = () => { this.closeSave(c); Lab.open('record'); };
@@ -3354,8 +3359,8 @@ function ridge(X, Y, lam) {
 
 const Vision = {
   gaze: false, hands: false, stream: null, vis: null, fs: null, face: null, hand: null, raf: 0, lastT: 0, loading: null, starting: null,
-  feat: null, featT: 0, recent: [], data: LS.get('gazeData', null), refitT: 0, gp: null, gt: 0, fx: new OneEuro(.5, .006), fy: new OneEuro(.5, .006), bias: { x: 0, y: 0 },
-  model: LS.get('gazeModel3d', null), hq: LS.get('gazeHQ', false), calib: null, preview: LS.get('camPreview', true),
+  feat: null, featT: 0, recent: [], data: null, refitT: 0, gp: null, gt: 0, fx: new OneEuro(.5, .006), fy: new OneEuro(.5, .006), bias: { x: 0, y: 0 },
+  model: null, prof: null, pid: null, glasses: LS.get('gazeGlasses', false), TS: 1, hq: LS.get('gazeHQ', false), calib: null, preview: LS.get('camPreview', true),
 
   async toggle(kind) {
     this[kind] = !this[kind];
@@ -3368,7 +3373,7 @@ const Vision = {
         if (!this.gaze && !this.hands) this.stop(); return;
       }
       if (!this[kind]) return; // turned off while starting
-      if (kind === 'gaze') { if (!this.model?.q || !!this.model.hq !== !!this.hq) this.calibrate(); else if (Date.now() - (this.model.touched || 0) > 12 * 3600e3) this.touchUp(); }
+      if (kind === 'gaze') { this.loadProfile(); if (!this.ready()) this.calibrate(); }
     } else this.stop();
     if (!this.gaze) { $('#gdot').hidden = true; this.gp = null; Look.reset(); }
     if (!this.hands) { $('#hcur').hidden = true; this.endHand(); }
@@ -3566,10 +3571,11 @@ const Vision = {
     const p = this.ray(F, m.q); if (!p) return null;
     let fr = this.toFrac(m.A, p);
     if (m.lin && m.mix) { const l = this.linPred(m.lin, F); if (l) fr = [fr[0] + m.mix * (l[0] - fr[0]), fr[1] + m.mix * (l[1] - fr[1])]; }
-    return { x: fr[0] * innerWidth, y: fr[1] * innerHeight };
+    return this.fromScr(fr);
   },
   onFace(r, v, g) {
     if (this.hq) r = Iris.apply(r, v, v.videoWidth, v.videoHeight);
+    if (this.prof == null) this.loadProfile();
     const F = this.features(r, v); if (!F) return;
     if (g && F.pts) { g.fillStyle = '#e07a55'; F.pts.forEach(p => { g.beginPath(); g.arc(p.x, p.y, 3, 0, 7); g.fill(); }); }
     if (F.blink) return;
@@ -3581,32 +3587,53 @@ const Vision = {
     if (!this.calib) { const d = $('#gdot'); d.hidden = false; d.style.left = this.gp.x + 'px'; d.style.top = this.gp.y + 'px'; Look.update(this.gp); }
   },
   gazeWorld() { return this.gaze && this.gp && performance.now() - this.gt < 700 ? R.toWorld(this.gp) : null; },
+  // ---- screen coordinates: labels and predictions are desktop CSS px / SU, so moving or resizing the
+  // window keeps a calibration. Window chrome is estimated from outer − inner size.
+  SU: 1000,
+  win() { const b = Math.max(0, outerWidth - innerWidth) / 2; return { x: screenX + b, y: screenY + Math.max(0, outerHeight - innerHeight - b) }; },
+  toScr(x, y) { const w = this.win(); return [(x + w.x) / this.SU, (y + w.y) / this.SU]; },
+  fromScr(f) { const w = this.win(); return { x: f[0] * this.SU - w.x, y: f[1] * this.SU - w.y }; },
+  // ---- one saved calibration per setup: camera, screen, camera resolution, glasses ----
+  profKey() {
+    const cam = (this.stream?.getVideoTracks?.()[0]?.label || 'camera').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '');
+    return [cam, `${screen.width}x${screen.height}`, screen.availLeft || 0, screen.availTop || 0, this.hq ? 'hq' : 'sd', this.glasses ? 'glasses' : ''].join('|');
+  },
+  loadProfile() {
+    const k = this.profKey(); this.prof = k;
+    let h = 5381; for (const c of k) h = (h * 33 + c.charCodeAt(0)) >>> 0; this.pid = h.toString(36);
+    this.model = LS.get('gazeModel:' + this.pid, null); this.data = LS.get('gazeData:' + this.pid, null);
+    if (this.data) this.data.clicks ||= [];
+  },
+  ready() { return this.model?.q && this.model.v === 4; },
+  saveModel() { LS.set('gazeModel:' + this.pid, this.model); },
+  saveData() { // trims the oldest-looking samples (evenly) if storage is full
+    for (let i = 0; i < 4; i++) { try { localStorage.setItem('panno:gazeData:' + this.pid, JSON.stringify(this.data)); return; } catch (e) { this.data.cal = this.thin(this.data.cal, Math.floor(this.data.cal.length * .7)); } }
+  },
+  setGlasses(on) {
+    this.glasses = !!on; LS.set('gazeGlasses', this.glasses); this.loadProfile(); GazeFilter.reset();
+    if (this.gaze && !this.ready()) this.calibrate();
+  },
+  thin(S, n) { if (S.length <= n) return S; const k = S.length / n, out = []; for (let i = 0; i < n; i++) out.push(S[Math.floor(i * k)]); return out; },
+  CAL_MAX: 3000,
   // A click is a label only when the eyes had already settled near it: a fixation of 200 ms or more,
   // within about 2.5× the tested error. The last few frames before the click become labelled samples,
   // and the whole model is refit with them (shifting by a shared offset made free-look error worse on
   // a real recording: head pose, not a constant offset, drives most of the error).
   nudge(sp) {
-    if (!this.gaze || !this.gp || this.calib || !this.model?.q || performance.now() - this.gt > 200 || (this.fixDur || 0) < .2) return;
+    if (!this.gaze || !this.gp || this.calib || !this.ready() || performance.now() - this.gt > 200 || (this.fixDur || 0) < .2) return;
     const err = clamp(2.5 * (this.model.test || this.model.medPx || 120), 220, 600);
     if (Math.hypot(sp.x - this.gp.x, sp.y - this.gp.y) > err) return;
-    const now = performance.now(), y = [sp.x / innerWidth, sp.y / innerHeight];
+    const now = performance.now(), y = this.toScr(sp.x, sp.y);
     const S = this.recent.filter(r => now - r.t < 260).slice(-4).map(r => ({ F: this.slim(r.F), y }));
     if (!S.length) return;
-    const D = this.data || (this.data = { cal: [], clicks: [], free: null });
-    D.clicks.push({ at: Date.now(), S }); D.clicks = D.clicks.filter(c => Date.now() - c.at < 14 * 864e5).slice(-40);
+    const D = this.data || (this.data = { cal: [], clicks: [] });
+    D.clicks.push({ at: Date.now(), S }); D.clicks = D.clicks.slice(-80);
     this.nudges = (this.nudges || 0) + 1; this.saveData();
     clearTimeout(this.refitT); this.refitT = setTimeout(() => this.refit(), 400);
   },
-  slim(F) { // what the models need from a frame, rounded so a few hundred fit in storage
+  slim(F) { // what the models need from a frame, rounded so a few thousand fit in storage
     const r = a => a.map(v => Math.round(v * 1e4) / 1e4);
     return { eyes: F.eyes.map(e => e && { d: r(e.d), s: Math.round(e.s * 1e4) / 1e4, E: r(e.E) }), ax: r(F.ax), ay: r(F.ay), n: r(F.n), T: r(F.T || [0, 0, -F.Dz]), Dz: Math.round(F.Dz * 100) / 100, bs: r(F.bs || GAZE_BS.map(() => 0)) };
-  },
-  saveData() { // trims the calibration samples if storage is full
-    for (let i = 0; i < 3; i++) { try { localStorage.setItem('panno:gazeData', JSON.stringify(this.data)); return; } catch (e) { this.data.cal = this.data.cal.slice(-Math.floor(this.data.cal.length / 2)); } }
-  },
-  keepCal(S) { // spread up to 300 calibration samples across the session
-    const k = Math.max(1, S.length / 300); const out = []; for (let i = 0; i < S.length && out.length < 300; i += k) out.push(S[Math.floor(i)]);
-    this.data = { cal: out.map(s => ({ F: this.slim(s.F), y: s.y })), clicks: [], free: null }; this.saveData();
   },
   // ---- the learned (linear) half: ridge on head-frame iris offsets, head pose and eye blendshapes.
   // On a real recording it beat the 3D model (≈165 vs 250 px) once there was enough head-pose variety,
@@ -3636,52 +3663,61 @@ const Vision = {
     L.forEach((m, k) => { const z = [1, ...X[k].map((v, j) => (v - m.mu[j]) / m.sd[j])]; z.forEach((v, j) => { x += v * m.W[j][0] / 2; y += v * m.W[j][1] / 2; }); });
     return [x, y];
   },
-  refit() {
-    const D = this.data, m0 = this.model; if (!D || !m0?.q || this.calib) return;
-    const W = innerWidth, Hh = innerHeight, cl = D.clicks.flatMap(c => c.S);
-    if (!D.cal.length && D.clicks.length < 5) return;
-    const set = (cal, groups) => [...cal, ...groups.flatMap(c => [...c.S, ...c.S, ...c.S])]; // clicks count 3×
-    const free = D.free && D.clicks.length < 8 ? D.free : null;
-    const g = this.fit(set(D.cal, D.clicks), W, Hh, { q0: m0.q, free }); if (!g) return;
-    let lin = null, mix = 0;
-    if (D.clicks.length >= 10) { // let the linear half in only if it wins on the last 3 clicks, left out of its fit
-      const hold = D.clicks.slice(-3), rest = D.clicks.slice(0, -3), g2 = this.fit(set(D.cal, rest), W, Hh, { q0: m0.q, free }), l2 = g2 && this.linFit(set(D.cal, rest));
-      if (l2) {
-        const errAt = w => hold.map(c => { let sx = 0, sy = 0, n = 0; c.S.forEach(s => { const p = this.ray(s.F, g2.q); if (!p) return; let f = this.toFrac(g2.A, p); const l = this.linPred(l2, s.F); if (l) f = [f[0] + w * (l[0] - f[0]), f[1] + w * (l[1] - f[1])]; sx += f[0]; sy += f[1]; n++; }); return n ? Math.hypot((sx / n - c.S[0].y[0]) * W, (sy / n - c.S[0].y[1]) * Hh) : 1e9; }).sort((a, b) => a - b)[1];
-        const e0 = errAt(0), cand = [.5, 1].map(w => [w, errAt(w)]).sort((a, b) => a[1] - b[1])[0];
-        if (cand[1] < .9 * e0) { mix = cand[0]; lin = this.linFit(set(D.cal, D.clicks)); }
-      }
-    }
-    this.model = { ...m0, q: g.q, A: g.A, medPx: g.medPx, deg: g.deg, lin, mix: lin ? mix : 0, clicks: D.clicks.length };
-    LS.set('gazeModel3d', this.model);
+  // error of a model on samples it wasn't fit on: average per looked-at point, then median, in px
+  heldErr(g, l, w, S) {
+    const by = new Map();
+    S.forEach(s => { const p = this.ray(s.F, g.q); if (!p) return; let f = this.toFrac(g.A, p); if (l && w) { const q = this.linPred(l, s.F); if (q) f = [f[0] + w * (q[0] - f[0]), f[1] + w * (q[1] - f[1])]; } const k = s.y.join(), o = by.get(k) || { y: s.y, x: 0, z: 0, n: 0 }; o.x += f[0]; o.z += f[1]; o.n++; by.set(k, o); });
+    const e = [...by.values()].filter(o => o.n >= 2).map(o => Math.hypot(o.x / o.n - o.y[0], o.z / o.n - o.y[1]) * this.SU).sort((a, b) => a - b);
+    return e.length ? e[e.length >> 1] : Infinity;
   },
-  setHQ(on, model) {
-    this.hq = !!on; LS.set('gazeHQ', this.hq);
-    if (model) { this.model = { ...model, hq: this.hq }; LS.set('gazeModel3d', this.model); this.data = null; LS.set('gazeData', null); this.bias = { x: 0, y: 0 }; GazeFilter.reset(); }
-    if (this.stream) { this.release(); if (this.gaze || this.hands) this.start(); }
+  // Refit both halves on everything kept for this setup (clicks count 3×). The linear half joins (at
+  // half or full weight) only when it beats the 3D model by 10% on held-out data: `hold` (a fresh
+  // round, not yet stored) or, failing that, the last 3 clicks once there are 10.
+  refitAll(hold) {
+    const D = this.data, m0 = this.model; if (!D || !m0?.q) return null;
+    const U = this.SU, x3 = cs => cs.flatMap(c => [...c.S, ...c.S, ...c.S]);
+    const fitG = (cal, cl) => this.fit([...this.thin(cal, 900), ...x3(cl)], U, U, { q0: m0.q });
+    let H = hold, clR = D.clicks, mix = m0.mix || 0, judged = false;
+    if (!H && D.clicks.length >= 10) { H = D.clicks.slice(-3).flatMap(c => c.S); clR = D.clicks.slice(0, -3); }
+    if (H?.length) {
+      const g2 = fitG(D.cal, clR), l2 = g2 && this.linFit([...D.cal, ...x3(clR)]);
+      if (g2 && l2) { const e0 = this.heldErr(g2, null, 0, H), c = [.5, 1].map(w => [w, this.heldErr(g2, l2, w, H)]).sort((a, b) => a[1] - b[1])[0]; mix = c[1] < .9 * e0 ? c[0] : 0; judged = true; }
+    }
+    if (hold) { D.cal.push(...hold.map(s => ({ F: this.slim(s.F), y: s.y }))); if (D.cal.length > this.CAL_MAX) D.cal = this.thin(D.cal, this.CAL_MAX); this.saveData(); }
+    const g = fitG(D.cal, D.clicks); if (!g) return null;
+    const lin = mix ? this.linFit([...D.cal, ...x3(D.clicks)]) : null;
+    this.model = { ...m0, q: g.q, A: g.A, medPx: g.medPx, deg: g.deg, lin, mix: lin ? mix : 0, judged: judged || m0.judged, n: D.cal.length, clicks: D.clicks.length };
+    this.saveModel(); return this.model;
+  },
+  refit() { if (!this.calib && this.data && this.ready()) this.refitAll(null); },
+  setHQ(on) {
+    this.hq = !!on; LS.set('gazeHQ', this.hq); this.prof = null; GazeFilter.reset();
+    if (this.stream) { this.release(); if (this.gaze || this.hands) this.start().then(() => { this.loadProfile(); if (this.gaze && !this.ready()) this.calibrate(); }); }
   },
   // ---- calibration ----
-  // Full (about 25 s): a moving dot, 5 still dots, 2 dots while moving the head, then 4 test dots.
-  // Your eye numbers (gains, resting iris positions, iris depth) are kept; a quick touch-up (5 dots,
-  // about 6 s) refits only the screen numbers (screen map and tilt) when the laptop or camera moves.
-  EYE_Q: [0, 1, 2, 3, 4, 5, 7],
+  // Full (about 2 min): a moving dot, 13 still dots, a moving dot while moving the head, 6 guided head
+  // moves × 3 dots, 4 test dots. Then "Keep going" adds 6-dot rounds for as long as you like; each round
+  // is scored before it's learned from, so the number shown is honest. Everything is kept per setup.
+  GRID: [[.06, .08], [.5, .08], [.94, .08], [.06, .5], [.5, .5], [.94, .5], [.06, .92], [.5, .92], [.94, .92], [.28, .29], [.72, .29], [.28, .71], [.72, .71]],
+  HEAD: [['Lean in', [[.3, .35], [.75, .6], [.5, .2]]], ['Lean back', [[.7, .65], [.25, .45], [.5, .85]]], ['Turn your head left', [[.3, .35], [.8, .3], [.6, .8]]],
+    ['Turn your head right', [[.7, .65], [.2, .7], [.4, .2]]], ['Tilt your head up and down', [[.3, .35], [.7, .5], [.35, .8]]], ['Slide side to side', [[.7, .65], [.15, .25], [.85, .85]]]],
   async runDots(C, pts, settle, hold) {
     const dot = C.dot;
     for (const [fx, fy] of pts) {
-      if (C.cancel) return;
-      C.at(fx, fy); dot.style.transform = 'scale(1.6)'; await sleep(settle); dot.style.transform = 'scale(.6)';
-      C.target = [fx, fy]; C.collect = true; await sleep(hold); C.collect = false;
+      if (C.cancel || C.stop) return;
+      C.at(fx, fy); dot.style.transform = 'scale(1.6)'; await sleep(settle * this.TS); dot.style.transform = 'scale(.6)';
+      C.target = this.toScr(fx * innerWidth, fy * innerHeight); C.collect = true; await sleep(hold * this.TS); C.collect = false;
     }
   },
   async pursuit(C, secs) { // the dot glides; each sample is labelled later with where the dot was a moment earlier
-    const dot = C.dot, t0 = performance.now(); dot.style.transition = 'none'; dot.style.transform = 'scale(.75)';
+    const dot = C.dot, t0 = performance.now(), sp = 1 / this.TS; dot.style.transition = 'none'; dot.style.transform = 'scale(.75)';
     const pos = s => [.5 + .43 * Math.sin(2 * Math.PI * s / 5 - Math.PI / 2) * Math.min(1, s / .8), .5 + .41 * Math.sin(2 * Math.PI * s / 3.4)];
-    C.track = []; C.collect = true; C.target = null;
+    C.track ||= []; C.collect = true; C.target = null; const from = C.samples.length;
     await new Promise(res => {
       const step = () => {
-        if (C.cancel) return res();
-        const s = (performance.now() - t0) / 1000; if (s > secs) return res();
-        const [x, y] = pos(s); C.at(x, y); C.track.push({ t: performance.now(), y: [x, y] }); requestAnimationFrame(step);
+        if (C.cancel || C.stop) return res();
+        const s = (performance.now() - t0) / 1000 * sp; if (s > secs) return res();
+        const [x, y] = pos(s); C.at(x, y); C.track.push({ t: performance.now(), y: this.toScr(x * innerWidth, y * innerHeight) }); requestAnimationFrame(step);
       };
       step();
     });
@@ -3703,74 +3739,86 @@ const Vision = {
     }
     return best;
   },
-  testErr(m, S) { // per test dot: error of the averaged prediction
-    const by = new Map();
-    S.forEach(s => { const p = this.ray(s.F, m.q); if (!p) return; const f = this.toFrac(m.A, p), k = s.y.join(), g = by.get(k) || { y: s.y, x: 0, z: 0, n: 0 }; g.x += f[0]; g.z += f[1]; g.n++; by.set(k, g); });
-    return [...by.values()].filter(g => g.n >= 4).map(g => ({ y: g.y, e: Math.hypot((g.x / g.n - g.y[0]) * innerWidth, (g.z / g.n - g.y[1]) * innerHeight) }));
-  },
   async calibOpen(intro) {
-    const el = $('#calib'), msg = $('#calmsg'); el.hidden = false; $('#gdot').hidden = true;
+    const el = $('#calib'), msg = $('#calmsg'); el.hidden = false; $('#gdot').hidden = true; $('#calbar').hidden = true;
     el.querySelectorAll('.pt').forEach(x => x.remove());
     const C = this.calib = { samples: [], collect: false, target: null, cancel: false, track: null, msg };
-    C.esc = e => { if (e.key === 'Escape') C.cancel = true; }; addEventListener('keydown', C.esc);
-    msg.className = 'msg'; msg.textContent = intro; await sleep(1200); msg.textContent = '';
+    C.esc = e => { if (e.key === 'Escape') { if (C.more) { C.stop = true; if (!C.running) C.onStop?.(); } else C.cancel = true; } }; addEventListener('keydown', C.esc);
+    msg.className = 'msg'; msg.textContent = intro; await sleep(1200 * this.TS); msg.textContent = '';
     C.dot = document.createElement('div'); C.dot.className = 'pt'; el.appendChild(C.dot);
     C.at = (fx, fy) => { C.dot.style.left = fx * innerWidth + 'px'; C.dot.style.top = fy * innerHeight + 'px'; };
     return C;
   },
-  calibClose(C) { removeEventListener('keydown', C.esc); $('#calib').hidden = true; C.dot?.remove(); this.calib = null; },
+  calibClose(C) { removeEventListener('keydown', C.esc); $('#calib').hidden = true; $('#calbar').hidden = true; C.dot?.remove(); this.calib = null; },
   take(C) { const s = C.samples; C.samples = []; return s; },
+  say(C, t) { C.msg.className = 'msg top'; C.msg.textContent = t; },
   async calibrate() {
-    if (!this.gaze) { await this.toggle('gaze'); if (this.model && !this.calib) return; if (!this.gaze) return; }
+    if (!this.gaze) { await this.toggle('gaze'); if (this.ready() && !this.calib) return; if (!this.gaze) return; }
     if (this.calib) return;
+    if (this.prof == null) this.loadProfile();
     const C = await this.calibOpen('Follow the dot with your eyes');
-    await this.pursuit(C, 8); const pur = this.take(C);
-    await this.runDots(C, [[.5, .5], [.07, .09], [.93, .09], [.93, .91], [.07, .91]], 600, 900); const still = this.take(C);
-    if (!C.cancel) {
-      C.msg.className = 'msg top'; C.msg.textContent = 'Keep your eyes on the dot and slowly move your head around';
-      await this.runDots(C, [[.5, .5], [.3, .7]], 500, 2600); C.msg.textContent = '';
-    }
-    const head = this.take(C);
-    if (!C.cancel) { C.msg.className = 'msg top'; C.msg.textContent = 'Last: 4 test dots'; }
+    C.track = []; await this.pursuit(C, 8); const pur = this.take(C);
+    await this.runDots(C, this.GRID, 600, 900); const still = this.take(C);
+    if (!C.cancel) this.say(C, 'Follow the dot and move your head around');
+    await this.pursuit(C, 10); const pur2 = this.take(C);
+    const head = [];
+    for (const [t, pts] of this.HEAD) { if (C.cancel) break; this.say(C, t); await sleep(700 * this.TS); await this.runDots(C, pts, 500, 2400); head.push(...this.take(C)); }
+    if (!C.cancel) this.say(C, 'Last: 4 test dots');
     await this.runDots(C, [[.3, .27], [.7, .27], [.7, .73], [.3, .73]], 650, 800); const test = this.take(C);
-    const track = C.track || []; this.calibClose(C);
-    if (C.cancel) return;
-    const lag = this.bestLag(pur, track), core = [...still, ...head], withPur = [...core, ...this.labelPursuit(pur, track, lag)];
-    if (withPur.length < 60) { UI.toast("Couldn't see your eyes well enough; try better light", true); return; }
+    if (C.cancel) { this.calibClose(C); return; }
+    C.msg.className = 'msg'; C.msg.textContent = 'Fitting…'; await sleep(30);
+    const track = C.track || [], lag = this.bestLag(pur, track), core = [...still, ...head], purS = this.labelPursuit([...pur, ...pur2], track, lag), withPur = [...core, ...purS];
+    if (withPur.length < 60) { this.calibClose(C); UI.toast("Couldn't see your eyes well enough; try better light", true); return; }
     // the test dots are not used in the fit, so their error is the honest number; it also decides
     // whether the moving-dot samples help (they don't if the eyes didn't follow the dot)
-    const medOf = te => te.length ? te.map(t => t.e).sort((a, b) => a - b)[te.length >> 1] : Infinity;
-    const cands = [[withPur, this.fit(withPur)], ...(core.length >= 60 ? [[core, this.fit(core)]] : [])].filter(c => c[1]).map(([S, f]) => ({ S, m: f, te: this.testErr(f, test) }));
-    if (!cands.length) { UI.toast("Couldn't fit your eyes; try again with your face centered", true); return; }
-    cands.sort((a, b) => medOf(a.te) - medOf(b.te));
-    let { m, te, S: base } = cands[0]; const med = te.length ? medOf(te) : m.medPx;
-    const bad = te.filter(t => t.e > Math.max(80, 2 * med));
+    const U = this.SU, cands = [[withPur, this.fit(this.thin(withPur, 900), U, U)], ...(core.length >= 60 ? [[core, this.fit(this.thin(core, 900), U, U)]] : [])]
+      .filter(c => c[1]).map(([S, m]) => ({ S, m, te: this.heldErr(m, null, 0, test) }));
+    if (!cands.length) { this.calibClose(C); UI.toast("Couldn't fit your eyes; try again with your face centered", true); return; }
+    cands.sort((a, b) => a.te - b.te);
+    let { m, te, S: base } = cands[0];
     // the linear half joins only if it beats the 3D model on the test dots (it needs plenty of head movement)
-    let lin = null, mix = 0; const l0 = this.linFit(base);
-    if (l0 && test.length) {
-      const errW = w => { const by = new Map(); test.forEach(s => { const p = this.ray(s.F, m.q); if (!p) return; let f = this.toFrac(m.A, p); const l = this.linPred(l0, s.F); if (l) f = [f[0] + w * (l[0] - f[0]), f[1] + w * (l[1] - f[1])]; const k = s.y.join(), g = by.get(k) || { y: s.y, x: 0, z: 0, n: 0 }; g.x += f[0]; g.z += f[1]; g.n++; by.set(k, g); }); return medOf([...by.values()].map(g => ({ e: Math.hypot((g.x / g.n - g.y[0]) * innerWidth, (g.z / g.n - g.y[1]) * innerHeight) }))); };
-      const c = [.5, 1].map(w => [w, errW(w)]).sort((a, b) => a[1] - b[1])[0]; if (c[1] < .9 * med) { mix = c[0]; lin = 1; }
-    }
-    const all = [...base, ...test]; const m2 = this.fit(all); if (m2) m = m2; // then learn from them too
-    if (lin) { m.lin = this.linFit(all); m.mix = mix; }
-    m.test = med; m.testDeg = (m.deg || 0) * med / (m.medPx || 1);
-    m.hq = !!this.hq; m.at = Date.now(); m.touched = Date.now(); m.lag = lag; m.pursuit = base === withPur;
-    this.model = m; LS.set('gazeModel3d', m); this.keepCal(all); this.bias = { x: 0, y: 0 }; GazeFilter.reset();
-    UI.toast(`Eyes calibrated · tested at about ${Math.round(med)} px (${m.testDeg.toFixed(1)}°)${bad.length ? ` · ${bad.length} weak spot${bad.length > 1 ? 's' : ''} added to the fit` : ''}`);
+    let mix = 0; const l0 = this.linFit(base);
+    if (l0 && isFinite(te)) { const c = [.5, 1].map(w => [w, this.heldErr(m, l0, w, test)]).sort((a, b) => a[1] - b[1])[0]; if (c[1] < .9 * te) { mix = c[0]; te = c[1]; } }
+    const all = [...base, ...test], m2 = this.fit(this.thin(all, 900), U, U); if (m2) m = m2; // then learn from them too
+    if (mix) { m.lin = this.linFit(all); m.mix = mix; }
+    const med = isFinite(te) ? te : m.medPx;
+    m.v = 4; m.test = med; m.testDeg = (m.deg || 0) * med / (m.medPx || 1); m.hq = !!this.hq; m.at = Date.now(); m.lag = lag; m.judged = true;
+    this.model = m; this.saveModel(); this.data = { cal: this.thin(all, 1500).map(s => ({ F: this.slim(s.F), y: s.y })), clicks: [] }; this.saveData();
+    this.bias = { x: 0, y: 0 }; GazeFilter.reset();
+    await this.more(C, `${Math.round(med)} px · ${m.testDeg.toFixed(1)}°`);
   },
-  async touchUp() {
-    if (!this.model?.q) return this.calibrate();
-    if (!this.gaze) { await this.toggle('gaze'); if (!this.gaze) return; }
+  // "Keep going": 6-dot rounds with a head prompt, for as long as you like. Each round is scored on the
+  // model before it learns from it, then added to this setup's calibration.
+  async calibMore() {
+    if (!this.gaze) { await this.toggle('gaze'); if (!this.gaze || this.calib) return; }
     if (this.calib) return;
-    const C = await this.calibOpen('Quick touch-up: look at each dot');
-    await this.runDots(C, [[.5, .5], [.08, .1], [.92, .1], [.92, .9], [.08, .9]], 500, 700); const S = this.take(C);
-    this.calibClose(C); if (C.cancel) return;
-    const m = this.fit(S, innerWidth, innerHeight, { q0: this.model.q, free: [6] });
-    if (!m) { UI.toast("Couldn't see your eyes well enough for the touch-up", true); return; }
-    this.model = { ...this.model, q: m.q, A: m.A, touched: Date.now(), lin: null, mix: 0 }; LS.set('gazeModel3d', this.model);
-    // the screen moved: old samples describe the old setup, so the touch-up dots become the base and clicks refit the screen map first
-    this.data = { cal: S.map(s => ({ F: this.slim(s.F), y: s.y })), clicks: [], free: [6] }; this.saveData(); this.bias = { x: 0, y: 0 }; GazeFilter.reset();
-    UI.toast(`Touched up · about ${Math.round(m.medPx)} px`);
+    if (this.prof == null) this.loadProfile();
+    if (!this.ready()) return this.calibrate();
+    const C = await this.calibOpen('Keep your eyes on each dot');
+    await this.more(C, `${Math.round(this.model.test || this.model.medPx)} px`, true);
+  },
+  async more(C, res, go = false) {
+    const bar = $('#calbar'), out = $('#calres'), done = () => { this.calibClose(C); UI.toast(`Eyes calibrated · ${out.textContent}`); };
+    C.msg.textContent = ''; C.dot.style.display = 'none'; C.more = true;
+    out.textContent = res; bar.hidden = false; $('#calmore').hidden = false; C.onStop = done;
+    $('#caldone').onclick = () => { C.stop = true; if (!C.running) done(); };
+    $('#calmore').onclick = () => { if (!C.running) run(); };
+    const POSES = ['Any head position', ...this.HEAD.map(h => h[0]), 'Sit back', 'Sit close'];
+    let round = this.model.rounds || 0;
+    const run = async () => {
+      C.running = true; C.stop = false; $('#calmore').hidden = true; C.dot.style.display = '';
+      while (!C.stop && !C.cancel) {
+        this.say(C, POSES[round % POSES.length]); await sleep(700 * this.TS);
+        const pts = Array.from({ length: 6 }, () => [.05 + .9 * Math.random(), .07 + .8 * Math.random()]);
+        await this.runDots(C, pts, 550, 2000); const S = this.take(C);
+        if (C.stop || C.cancel || S.length < 20) break;
+        const e = this.heldErr(this.model, this.model.mix ? this.model.lin : null, this.model.mix || 0, S); // honest: not yet learned from
+        this.refitAll(S); round++; this.model.rounds = round; this.model.test = isFinite(e) ? e : this.model.test; this.saveModel();
+        out.textContent = `Round ${round} · ${Math.round(e)} px · ${this.data.cal.length} samples`;
+      }
+      C.running = false; done();
+    };
+    if (go) run();
   },
 
   // ---------- hands ----------
@@ -4209,7 +4257,7 @@ const Lab = {
       <table><tr><th></th><th>Accuracy</th><th>Jitter</th></tr>${LAB_VARIANTS.map(([k, name, col], i) => `<tr${i === bestI ? ' class="best"' : ''}><td><i style="background:${col}"></i>${name}</td><td>${fmt(S[i]?.acc)} px</td><td>${fmt(S[i]?.jit)} px</td></tr>`).join('')}</table>
       <div class="lb"><button class="btn" id="labagain">Run again</button><button class="btn" id="labrec">Record for tuning</button>${bestI === 2 ? '<button class="btn pri" id="labuse">Use iris fit</button>' : ''}<button class="btn" id="labclose">Close</button></div>`;
     $('#labagain').onclick = () => this.run(); $('#labclose').onclick = () => this.close(); $('#labrec').onclick = () => this.record();
-    const u = $('#labuse'); if (u) u.onclick = () => { Vision.setHQ(true, this.models[2]); this.close(); UI.toast('Iris fit on, calibrated'); };
+    const u = $('#labuse'); if (u) u.onclick = () => { this.close(); Vision.setHQ(true); UI.toast('Iris fit on'); };
   },
   // ---- recording for tuning: ~90 s of face points, head pose and small eye crops while you look at
   // known dots under deliberate head moves; saved as a file so models can be compared on real data ----
