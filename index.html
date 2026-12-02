@@ -167,6 +167,23 @@ input[type=range]{padding:0;border:0;background:none;width:100%;accent-color:var
 #calib .msg.top{top:7%}
 #calbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:var(--panel,var(--bg));padding:8px 10px 8px 16px;border-radius:12px;box-shadow:0 2px 14px rgba(0,0,0,.25)}
 #calbar[hidden]{display:none}
+#clab{position:fixed;inset:0;z-index:72;background:var(--bg);cursor:none}
+#clab[hidden]{display:none}
+#clab .map{position:absolute;inset:0;width:100%;height:100%}
+#clab .hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--mut);font-size:16px;pointer-events:none}
+#clab .hint[hidden]{display:none}
+#clab .cp{right:14px;bottom:14px;width:344px;padding:10px 12px;cursor:default;transition:left .2s,right .2s}
+#clab .cp.l{right:auto;left:14px}
+#clab .cp.gone{display:none}
+#clab .st{font-weight:600;margin-bottom:6px}
+#clab .lb{font-size:11px;color:var(--mut);margin:8px 0 3px}
+#clab canvas.ch,#clab canvas.hp{display:block;width:320px}
+#clab .pr{display:grid;grid-template-columns:1fr;gap:1px}
+#clab .pp{display:grid;grid-template-columns:96px 90px 1fr;align-items:center;gap:8px;font-size:12px;color:var(--mut)}
+#clab .pp b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums;text-align:right}
+#clab .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+#clab .btn{height:28px;padding:0 9px;font-size:12.5px}
+#clab .btn.on{background:var(--acc);border-color:var(--acc);color:#fff}
 #sglass.on{background:var(--ai);color:#fff;border-color:var(--ai)}
 #calres{color:var(--ink);font-variant-numeric:tabular-nums;margin-right:6px;white-space:nowrap}
 #lab{position:fixed;inset:0;z-index:72;background:var(--bg)}
@@ -1968,7 +1985,7 @@ const Settings = {
       <div class="fld"><label>Voice</label><select data-k="voice"><option value="">Default</option>${voices.map(v => `<option ${g('voice') === v.name ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
       <div class="fld"><label>Wake word for always-on mic</label><input data-k="wake" placeholder="none" value="${esc(g('wake'))}"></div>
       <h3>Canvas</h3>${tg('wheelZoom', 'Mouse wheel zooms')}${tg('snapGrid', 'Snap to grid')}
-      <h3>Camera</h3><div class="row"><button class="btn" id="srecal">Calibrate eyes</button><button class="btn" id="smore">Add calibration</button><button class="btn${Vision.glasses ? ' on' : ''}" id="sglass">Glasses</button><button class="btn" id="slab">Tracking lab</button><button class="btn" id="srec">Record gaze</button></div>
+      <h3>Camera</h3><div class="row"><button class="btn" id="srecal">Calibrate eyes</button><button class="btn" id="smore">Add calibration</button><button class="btn${Vision.glasses ? ' on' : ''}" id="sglass">Glasses</button><button class="btn" id="scal">Calibration lab</button><button class="btn" id="slab">Tracking lab</button><button class="btn" id="srec">Record gaze</button></div>
       <h3>Images & video</h3><div class="row" style="gap:10px;align-items:center">${Tiers.seg('stier')}<button class="btn" id="smodels">Models</button></div>
       <div class="btns"><button class="btn" id="scancel">Cancel</button><button class="btn pri" id="ssave">Save</button></div>`, c => {
       c.querySelectorAll('[data-t]').forEach(el => el.onclick = () => el.classList.toggle('on'));
@@ -1976,6 +1993,7 @@ const Settings = {
       $('#smore', c).onclick = () => { this.closeSave(c); Vision.calibMore(); };
       $('#sglass', c).onclick = e => { e.currentTarget.classList.toggle('on'); Vision.setGlasses(e.currentTarget.classList.contains('on')); };
       Tiers.bind(c); $('#smodels', c).onclick = () => { this.closeSave(c); Tiers.models(); };
+      $('#scal', c).onclick = () => { this.closeSave(c); CalLab.open(); };
       $('#slab', c).onclick = () => { this.closeSave(c); Lab.open(); };
       $('#srec', c).onclick = () => { this.closeSave(c); Lab.open('record'); };
       $('#scancel', c).onclick = () => UI.closeModal();
@@ -3362,7 +3380,7 @@ const Vision = {
   feat: null, featT: 0, recent: [], data: null, refitT: 0, gp: null, gt: 0, fx: new OneEuro(.5, .006), fy: new OneEuro(.5, .006), bias: { x: 0, y: 0 },
   model: null, prof: null, pid: null, glasses: LS.get('gazeGlasses', false), TS: 1, hq: LS.get('gazeHQ', false), calib: null, preview: LS.get('camPreview', true),
 
-  async toggle(kind) {
+  async toggle(kind, noCal) {
     this[kind] = !this[kind];
     this.btns();
     if (this.gaze || this.hands) {
@@ -3373,7 +3391,7 @@ const Vision = {
         if (!this.gaze && !this.hands) this.stop(); return;
       }
       if (!this[kind]) return; // turned off while starting
-      if (kind === 'gaze') { this.loadProfile(); if (!this.ready()) this.calibrate(); }
+      if (kind === 'gaze') { this.loadProfile(); if (!this.ready() && !noCal) this.calibrate(); }
     } else this.stop();
     if (!this.gaze) { $('#gdot').hidden = true; this.gp = null; Look.reset(); }
     if (!this.hands) { $('#hcur').hidden = true; this.endHand(); }
@@ -3581,10 +3599,11 @@ const Vision = {
     if (F.blink) return;
     this.feat = F; this.featT = performance.now(); this.recent.push({ F, t: this.featT }); if (this.recent.length > 12) this.recent.shift();
     if (this.calib?.collect) this.calib.samples.push({ F, y: this.calib.target, t: performance.now() });
+    if (CalLab.on) CalLab.frame(F);
     const p = this.predict(F); if (!p) return;
     const o = GazeFilter.f({ x: p.x + this.bias.x, y: p.y + this.bias.y }, performance.now() / 1000);
     this.gp = { x: clamp(o.x, 0, innerWidth), y: clamp(o.y, 0, innerHeight) }; this.gt = performance.now(); this.fixDur = o.dur;
-    if (!this.calib) { const d = $('#gdot'); d.hidden = false; d.style.left = this.gp.x + 'px'; d.style.top = this.gp.y + 'px'; Look.update(this.gp); }
+    if (!this.calib && !CalLab.on) { const d = $('#gdot'); d.hidden = false; d.style.left = this.gp.x + 'px'; d.style.top = this.gp.y + 'px'; Look.update(this.gp); }
   },
   gazeWorld() { return this.gaze && this.gp && performance.now() - this.gt < 700 ? R.toWorld(this.gp) : null; },
   // ---- screen coordinates: labels and predictions are desktop CSS px / SU, so moving or resizing the
@@ -3620,7 +3639,7 @@ const Vision = {
   // and the whole model is refit with them (shifting by a shared offset made free-look error worse on
   // a real recording: head pose, not a constant offset, drives most of the error).
   nudge(sp) {
-    if (!this.gaze || !this.gp || this.calib || !this.ready() || performance.now() - this.gt > 200 || (this.fixDur || 0) < .2) return;
+    if (!this.gaze || !this.gp || this.calib || CalLab.on || !this.ready() || performance.now() - this.gt > 200 || (this.fixDur || 0) < .2) return;
     const err = clamp(2.5 * (this.model.test || this.model.medPx || 120), 220, 600);
     if (Math.hypot(sp.x - this.gp.x, sp.y - this.gp.y) > err) return;
     const now = performance.now(), y = this.toScr(sp.x, sp.y);
@@ -3666,8 +3685,9 @@ const Vision = {
   // error of a model on samples it wasn't fit on: average per looked-at point, then median, in px
   heldErr(g, l, w, S) {
     const by = new Map();
-    S.forEach(s => { const p = this.ray(s.F, g.q); if (!p) return; let f = this.toFrac(g.A, p); if (l && w) { const q = this.linPred(l, s.F); if (q) f = [f[0] + w * (q[0] - f[0]), f[1] + w * (q[1] - f[1])]; } const k = s.y.join(), o = by.get(k) || { y: s.y, x: 0, z: 0, n: 0 }; o.x += f[0]; o.z += f[1]; o.n++; by.set(k, o); });
-    const e = [...by.values()].filter(o => o.n >= 2).map(o => Math.hypot(o.x / o.n - o.y[0], o.z / o.n - o.y[1]) * this.SU).sort((a, b) => a - b);
+    const c = this.SU / 30; // samples within 30 px count as one looked-at point
+    S.forEach(s => { const p = this.ray(s.F, g.q); if (!p) return; let f = this.toFrac(g.A, p); if (l && w) { const q = this.linPred(l, s.F); if (q) f = [f[0] + w * (q[0] - f[0]), f[1] + w * (q[1] - f[1])]; } const k = Math.round(s.y[0] * c) + ',' + Math.round(s.y[1] * c), o = by.get(k) || { a: 0, b: 0, x: 0, z: 0, n: 0 }; o.a += s.y[0]; o.b += s.y[1]; o.x += f[0]; o.z += f[1]; o.n++; by.set(k, o); });
+    const e = [...by.values()].filter(o => o.n >= 2).map(o => Math.hypot((o.x - o.a) / o.n, (o.z - o.b) / o.n) * this.SU).sort((a, b) => a - b);
     return e.length ? e[e.length >> 1] : Infinity;
   },
   // Refit both halves on everything kept for this setup (clicks count 3×). The linear half joins (at
@@ -3683,7 +3703,7 @@ const Vision = {
       const g2 = fitG(D.cal, clR), l2 = g2 && this.linFit([...D.cal, ...x3(clR)]);
       if (g2 && l2) { const e0 = this.heldErr(g2, null, 0, H), c = [.5, 1].map(w => [w, this.heldErr(g2, l2, w, H)]).sort((a, b) => a[1] - b[1])[0]; mix = c[1] < .9 * e0 ? c[0] : 0; judged = true; }
     }
-    if (hold) { D.cal.push(...hold.map(s => ({ F: this.slim(s.F), y: s.y }))); if (D.cal.length > this.CAL_MAX) D.cal = this.thin(D.cal, this.CAL_MAX); this.saveData(); }
+    if (hold) { D.cal.push(...hold.map(s => ({ F: this.slim(s.F), y: s.y, ...(s.src ? { src: s.src } : {}) }))); if (D.cal.length > this.CAL_MAX) D.cal = this.thin(D.cal, this.CAL_MAX); this.saveData(); }
     const g = fitG(D.cal, D.clicks); if (!g) return null;
     const lin = mix ? this.linFit([...D.cal, ...x3(D.clicks)]) : null;
     this.model = { ...m0, q: g.q, A: g.A, medPx: g.medPx, deg: g.deg, lin, mix: lin ? mix : 0, judged: judged || m0.judged, n: D.cal.length, clicks: D.clicks.length };
@@ -3998,6 +4018,219 @@ const Guide = {
     cur.querySelector('.r1').style.strokeDashoffset = 100 - ringP * 100;
     const label = fl ? fl.label : st.label || (st.hint === 'hold' && prog > .25 ? 'Talk…' : '') || (mode === 'fist' ? 'Cancel…' : mode === 'thumb' ? 'Redo…' : active === 'wave' && st.prog ? 'Undo…' : '');
     if (this.last.label !== label) { const l = cur.querySelector('.hl'); l.textContent = label; l.hidden = !label; this.last.label = label; }
+  }
+};
+
+// ---- 08-xcal.js ----
+// Calibration lab: you drive the dot with the mouse and hold (mouse or Space) to record. Each stroke is
+// scored on the current model before it's learned from, then joins this setup's calibration.
+// The screen map shows every kept sample, binned, with an arrow to where the model puts it;
+// the panel shows error per stroke, the fit's parameters, and head-pose coverage.
+const CalLab = {
+  on: false, CELL: 36, JUMP: 40, SKIP: 300,
+  async open() {
+    if (this.on || Vision.calib) return;
+    if (!Vision.gaze) { await Vision.toggle('gaze', true); if (!Vision.gaze) return; }
+    if (Vision.prof == null) Vision.loadProfile();
+    this.on = true; this.build();
+    Object.assign(this, { mouse: null, track: [], rec: false, stroke: null, skipT: 0, fitting: false, hist: [], params: [], raw: null, pose: null, show: { raw: true, filt: true, err: false }, side: 'r', pool: [] });
+    if (Vision.ready()) this.params.push(this.snap());
+    this.el.hidden = false; this.hint.hidden = false; this.recalc(); this.panel(); this.loop();
+  },
+  close() {
+    if (!this.on) return; this.on = false; this.rec = false; cancelAnimationFrame(this.raf);
+    this.el.hidden = true; removeEventListener('keydown', this.kd, true); removeEventListener('keyup', this.ku, true);
+    if (Vision.ready()) UI.toast(`Calibration · ${Math.round(Vision.model.test || Vision.model.medPx)} px · ${(Vision.data?.cal.length || 0)} samples`);
+  },
+  build() {
+    if (!this.el) {
+      const el = this.el = document.createElement('div'); el.id = 'clab'; el.hidden = true;
+      el.innerHTML = `<canvas class="map"></canvas><div class="hint">Hold to record · Space works too · right-click a point to delete it</div>
+        <div class="cp panel"><div class="st"></div>
+        <div class="lb">Error per stroke, px</div><canvas class="ch" width="320" height="96"></canvas>
+        <div class="lb">Fit</div><div class="pr"></div>
+        <div class="lb">Head pose</div><canvas class="hp" width="320" height="150"></canvas>
+        <div class="row"><button class="btn on" data-k="raw">Raw</button><button class="btn on" data-k="filt">Filtered</button><button class="btn" data-k="err">Pose error</button><button class="btn" data-k="hide">Hide</button><button class="btn pri" data-k="done">Done</button></div></div>`;
+      document.body.appendChild(el);
+      this.cv = $('.map', el); this.cp = $('.cp', el); this.hint = $('.hint', el);
+      el.addEventListener('pointermove', e => this.move(e.clientX, e.clientY));
+      el.addEventListener('pointerdown', e => {
+        if (e.target.closest('button')) return;
+        if (this.cp.contains(e.target)) { this.side = this.side === 'r' ? 'l' : 'r'; this.cp.classList.toggle('l', this.side === 'l'); } // pressed under the panel: move it away
+        if (e.button === 2) { e.preventDefault(); this.del(e.clientX, e.clientY); return; }
+        if (e.button === 0) { e.preventDefault(); el.setPointerCapture(e.pointerId); this.start(); }
+      });
+      el.addEventListener('pointerup', e => { if (e.button === 0) this.end(); });
+      el.addEventListener('contextmenu', e => e.preventDefault());
+      this.cp.querySelectorAll('button').forEach(b => b.onclick = () => {
+        const k = b.dataset.k;
+        if (k === 'done') return this.close();
+        if (k === 'hide') { this.cp.classList.add('gone'); return; }
+        this.show[k] = !this.show[k]; b.classList.toggle('on', this.show[k]); if (k === 'err') this.poseCache = null; this.panel();
+      });
+    }
+    this.kd = e => {
+      if (e.key === 'Escape') { e.stopPropagation(); this.close(); }
+      else if (e.code === 'Space') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.start(); }
+      else if (e.key === 'h') this.cp.classList.toggle('gone');
+    };
+    this.ku = e => { if (e.code === 'Space') { e.preventDefault(); this.end(); } };
+    addEventListener('keydown', this.kd, true); addEventListener('keyup', this.ku, true);
+  },
+  // ---- recording ----
+  move(x, y) {
+    const now = performance.now(); this.mouse = { x, y }; this.track.push({ t: now, x, y });
+    while (this.track.length > 2 && now - this.track[1].t > 1500) this.track.shift();
+    // a fast move makes the eyes jump after the dot: skip the next 300 ms
+    const back = this.track.find(p => now - p.t <= 60) || this.track[0];
+    if (Math.hypot(x - back.x, y - back.y) > this.JUMP) this.skipT = now + this.SKIP;
+    if (this.rec) this.dodge();
+  },
+  start() { if (!this.mouse || this.rec || this.fitting) return; this.rec = true; this.stroke = []; this.hint.hidden = true; },
+  frame(F) {
+    this.pose = F; this.raw = Vision.predict(F);
+    if (this.rec && performance.now() >= this.skipT) this.stroke.push({ F, t: performance.now() });
+  },
+  at(t) { // where the dot was at time t (window px)
+    const T = this.track; let i = T.findIndex(p => p.t >= t); if (i < 0) return T[T.length - 1]; if (i === 0) return T[0];
+    const a = T[i - 1], b = T[i], k = (t - a.t) / (b.t - a.t || 1); return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) };
+  },
+  end() {
+    if (!this.rec) return; this.rec = false;
+    const lag = Vision.model?.lag ?? 100;
+    const S = (this.stroke || []).map(s => { const p = this.at(s.t - lag); return { F: s.F, y: Vision.toScr(p.x, p.y), src: 'lab' }; });
+    this.stroke = null; if (S.length < 6) return;
+    this.fitting = true; this.panel();
+    setTimeout(() => { try { this.learn(S); } finally { this.fitting = false; this.recalc(); this.panel(); } }, 20);
+  },
+  learn(S) {
+    const V = Vision, U = V.SU;
+    if (!V.ready()) { // no calibration yet: fit from scratch once there's enough
+      this.pool.push(...S); if (this.pool.length < 80) return;
+      const m = V.fit(V.thin(this.pool, 900), U, U); if (!m) return;
+      Object.assign(m, { v: 4, test: m.medPx, testDeg: m.deg, hq: !!V.hq, at: Date.now(), lag: 100, judged: true });
+      V.model = m; V.data = { cal: V.thin(this.pool, 1500).map(s => ({ F: V.slim(s.F), y: s.y, src: 'lab' })), clicks: [] };
+      V.saveModel(); V.saveData(); this.pool = []; this.params.push(this.snap()); return;
+    }
+    const before = this.score(S), t0 = performance.now();
+    V.refitAll(S); V.model.test = this.trail(before); V.saveModel();
+    this.hist.push({ n: V.data.cal.length, e: before, ms: performance.now() - t0 }); this.params.push(this.snap());
+  },
+  trail(e) { const h = [...this.hist.slice(-4).map(x => x.e), e].filter(isFinite).sort((a, b) => a - b); return h.length ? h[h.length >> 1] : Vision.model.test; },
+  // error of the current model on samples it hasn't learned: average per 36 px cell, then median
+  score(S) {
+    const by = this.bin(S); return by.length ? by.map(c => c.e).sort((a, b) => a - b)[by.length >> 1] : NaN;
+  },
+  bin(S) {
+    const V = Vision, c = V.SU / this.CELL, by = new Map();
+    S.forEach((s, i) => {
+      const p = V.predict(s.F); if (!p) return; const t = V.fromScr(s.y), k = Math.round(s.y[0] * c) + ',' + Math.round(s.y[1] * c);
+      const g = by.get(k) || { tx: 0, ty: 0, px: 0, py: 0, n: 0, lab: 0, idx: [] };
+      g.tx += t.x; g.ty += t.y; g.px += p.x; g.py += p.y; g.n++; g.lab += s.src === 'lab'; g.idx.push(i); by.set(k, g);
+    });
+    return [...by.values()].map(g => { const o = { tx: g.tx / g.n, ty: g.ty / g.n, px: g.px / g.n, py: g.py / g.n, n: g.n, lab: g.lab / g.n, idx: g.idx }; o.e = Math.hypot(o.px - o.tx, o.py - o.ty); return o; });
+  },
+  del(x, y) {
+    const c = this.cells?.reduce((b, c) => { const d = Math.hypot(c.tx - x, c.ty - y); return d < (b?.d ?? 24) ? { c, d } : b; }, null)?.c;
+    if (!c || !Vision.data || this.fitting) return; const drop = new Set(c.idx);
+    Vision.data.cal = Vision.data.cal.filter((_, i) => !drop.has(i)); Vision.saveData();
+    this.fitting = true; this.panel();
+    setTimeout(() => { try { Vision.refitAll(null); this.params.push(this.snap()); } finally { this.fitting = false; this.recalc(); this.panel(); } }, 20);
+  },
+  snap() { const m = Vision.model; return { q: m.q.slice(), mix: m.mix || 0 }; },
+  recalc() { this.cells = Vision.ready() && Vision.data ? this.bin(Vision.data.cal) : []; this.poseCache = null; },
+  dodge() { // keep the panel out of the way of the dot while recording
+    if (!this.mouse || this.cp.classList.contains('gone')) return; const r = this.cp.getBoundingClientRect(), m = 60;
+    if (this.mouse.x > r.left - m && this.mouse.x < r.right + m && this.mouse.y > r.top - m && this.mouse.y < r.bottom + m) { this.side = this.side === 'r' ? 'l' : 'r'; this.cp.classList.toggle('l', this.side === 'l'); }
+  },
+  // ---- drawing ----
+  loop() {
+    if (!this.on) return; this.raf = requestAnimationFrame(() => this.loop());
+    const cv = this.cv, dpr = devicePixelRatio || 1, W = innerWidth, H = innerHeight;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const ok = cssVar('--ok'), bad = cssVar('--bad'), amb = '#f2b84b', acc = cssVar('--acc'), ai = cssVar('--ai'), mut = cssVar('--mut');
+    const col = e => e < 60 ? ok : e < 150 ? amb : bad;
+    for (const c of this.cells || []) {
+      g.strokeStyle = col(c.e); g.globalAlpha = .55; g.lineWidth = 1.5; g.beginPath(); g.moveTo(c.tx, c.ty); g.lineTo(c.px, c.py); g.stroke();
+      g.globalAlpha = 1; g.fillStyle = col(c.e); g.beginPath(); g.arc(c.tx, c.ty, c.lab > .5 ? 3.5 : 2.5, 0, 7); g.fill();
+      g.globalAlpha = .5; g.beginPath(); g.arc(c.px, c.py, 1.5, 0, 7); g.fill(); g.globalAlpha = 1;
+    }
+    if (this.show.raw && this.raw) { g.strokeStyle = mut; g.lineWidth = 1.5; g.beginPath(); g.arc(this.raw.x, this.raw.y, 7, 0, 7); g.stroke(); }
+    if (this.show.filt && Vision.gp && performance.now() - Vision.gt < 400) { g.fillStyle = acc; g.globalAlpha = .45; g.beginPath(); g.arc(Vision.gp.x, Vision.gp.y, 16, 0, 7); g.fill(); g.globalAlpha = 1; }
+    if (this.mouse) {
+      const skip = performance.now() < this.skipT, { x, y } = this.mouse;
+      g.fillStyle = this.rec ? (skip ? mut : ai) : 'rgba(0,0,0,0)'; g.strokeStyle = this.rec && !skip ? ai : mut; g.lineWidth = 2;
+      g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.stroke(); g.fillStyle = cssVar('--ink'); g.beginPath(); g.arc(x, y, 1.8, 0, 7); g.fill();
+    }
+    if (++this.tick % 6 === 0) this.drawPose();
+  },
+  tick: 0,
+  panel() {
+    const m = Vision.model, D = Vision.data, n = D?.cal.length || 0, lab = D?.cal.filter(s => s.src === 'lab').length || 0;
+    $('.st', this.cp).textContent = this.fitting ? 'Fitting…' : !Vision.ready() ? `${this.pool.length} / 80 samples to first fit` :
+      `${Math.round(m.test || m.medPx)} px · ${n} samples · ${lab} yours`;
+    this.drawChart(); this.drawParams(); this.drawPose();
+  },
+  drawChart() {
+    const cv = $('.ch', this.cp), g = cv.getContext('2d'), W = cv.width, H = cv.height, h = this.hist.filter(x => isFinite(x.e));
+    g.clearRect(0, 0, W, H); const mut = cssVar('--mut'), line = cssVar('--line'), acc = cssVar('--acc');
+    g.font = '10px system-ui'; g.fillStyle = mut;
+    if (!h.length) { g.fillText('—', 6, H / 2); return; }
+    const top = Math.max(100, ...h.map(x => x.e)) * 1.1, x0 = h[0].n, x1 = Math.max(x0 + 1, h[h.length - 1].n), L = 30, B = H - 14;
+    const X = n => L + (n - x0) / (x1 - x0) * (W - L - 6), Y = e => B - e / top * (B - 4);
+    g.strokeStyle = line; g.lineWidth = 1; [0, top / 2].forEach(v => { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W, Y(v)); g.stroke(); g.fillText(Math.round(v), 2, Y(v) + 3); });
+    g.fillText(x0, L, H - 2); g.textAlign = 'right'; g.fillText(x1 + ' samples', W - 2, H - 2); g.textAlign = 'left';
+    g.fillStyle = mut; h.forEach(p => { g.beginPath(); g.arc(X(p.n), Y(p.e), 2.5, 0, 7); g.fill(); });
+    g.strokeStyle = acc; g.lineWidth = 2; g.beginPath(); // running median of 5
+    h.forEach((p, i) => { const w = h.slice(Math.max(0, i - 4), i + 1).map(x => x.e).sort((a, b) => a - b), y = Y(w[w.length >> 1]); i ? g.lineTo(X(p.n), y) : g.moveTo(X(p.n), y); });
+    g.stroke();
+  },
+  PNAMES: ['Gain x', 'Gain y', 'Left eye x', 'Left eye y', 'Right eye x', 'Right eye y', 'Screen tilt', 'Iris depth', 'Linear mix'],
+  drawParams() {
+    const box = $('.pr', this.cp), P = this.params;
+    if (!P.length) { box.textContent = ''; return; }
+    const series = this.PNAMES.map((_, i) => P.map(p => i < 8 ? p.q[i] : p.mix));
+    box.innerHTML = this.PNAMES.map((nm, i) => {
+      const s = series[i].map(Number), v = s[s.length - 1], lo = Math.min(...s), hi = Math.max(...s), r = hi - lo || 1, w = 90, h = 18;
+      const pts = s.map((y, j) => `${(s.length < 2 ? w : j / (s.length - 1) * w).toFixed(1)},${(h - 2 - (y - lo) / r * (h - 4)).toFixed(1)}`).join(' ');
+      const val = i === 6 ? (v * 180 / Math.PI).toFixed(1) + '°' : i === 8 ? v.toFixed(1) : v.toFixed(2);
+      return `<div class="pp"><span>${nm}</span><svg width="${w}" height="${h}"><polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="1.5"/></svg><b>${val}</b></div>`;
+    }).join('');
+  },
+  // yaw × pitch coverage (or median error per bin), plus distance and side-to-side histograms
+  drawPose() {
+    const cv = $('.hp', this.cp); if (!cv || this.cp.classList.contains('gone')) return;
+    const g = cv.getContext('2d'), W = cv.width, H = cv.height, V = Vision; g.clearRect(0, 0, W, H);
+    const mut = cssVar('--mut'), line = cssVar('--line'), acc = cssVar('--acc'), ai = cssVar('--ai');
+    const deg = r => r * 180 / Math.PI, poseOf = F => ({ yaw: deg(Math.atan2(F.n[0], F.n[2])), pit: deg(Math.atan2(F.n[1], F.n[2])), dz: F.Dz, lx: (F.T || [0])[0] });
+    const S = V.data?.cal || [], err = this.show.err && V.ready();
+    if (!this.poseCache) this.poseCache = S.map(s => { const o = poseOf(s.F); if (err) { const p = V.predict(s.F), t = V.fromScr(s.y); o.e = p ? Math.hypot(p.x - t.x, p.y - t.y) : NaN; } return o; });
+    const Pz = this.poseCache, NX = 12, NY = 10, YAW = 30, PIT = 25, gw = 150, gh = 125, ox = 22, oy = 4;
+    const cell = Array.from({ length: NX * NY }, () => []);
+    Pz.forEach(p => { const i = Math.floor((p.yaw + YAW) / (2 * YAW) * NX), j = Math.floor((p.pit + PIT) / (2 * PIT) * NY); if (i >= 0 && i < NX && j >= 0 && j < NY) cell[j * NX + i].push(p); });
+    const mx = Math.max(1, ...cell.map(c => c.length));
+    g.strokeStyle = line; g.lineWidth = 1; g.strokeRect(ox + .5, oy + .5, gw, gh);
+    cell.forEach((c, k) => {
+      if (!c.length) return; const i = k % NX, j = Math.floor(k / NX), x = ox + i * gw / NX, y = oy + (NY - 1 - j) * gh / NY;
+      if (err) { const e = c.map(p => p.e).filter(isFinite).sort((a, b) => a - b)[c.length >> 1] || 0; g.fillStyle = e < 60 ? cssVar('--ok') : e < 150 ? '#f2b84b' : cssVar('--bad'); g.globalAlpha = .35 + .6 * Math.min(1, c.length / 20); }
+      else { g.fillStyle = acc; g.globalAlpha = .15 + .85 * Math.log1p(c.length) / Math.log1p(mx); }
+      g.fillRect(x + .5, y + .5, gw / NX - 1, gh / NY - 1); g.globalAlpha = 1;
+    });
+    g.font = '10px system-ui'; g.fillStyle = mut; g.textAlign = 'center';
+    g.fillText('yaw ±30°', ox + gw / 2, H - 4); g.save(); g.translate(9, oy + gh / 2); g.rotate(-Math.PI / 2); g.fillText('pitch ±25°', 0, 0); g.restore();
+    const cur = this.pose && this.pose.n && poseOf(this.pose);
+    if (cur) { const x = ox + (cur.yaw + YAW) / (2 * YAW) * gw, y = oy + gh - (cur.pit + PIT) / (2 * PIT) * gh; g.strokeStyle = ai; g.lineWidth = 2; g.beginPath(); g.arc(clamp(x, ox, ox + gw), clamp(y, oy, oy + gh), 5, 0, 7); g.stroke(); g.lineWidth = 1; }
+    const hist = (vals, lo, hi, nb, x0, y0, w, h, label, now) => {
+      const b = Array(nb).fill(0); vals.forEach(v => { const i = Math.floor((v - lo) / (hi - lo) * nb); if (i >= 0 && i < nb) b[i]++; }); const m = Math.max(1, ...b);
+      g.fillStyle = acc; b.forEach((c, i) => { const bh = c / m * h; g.globalAlpha = c ? .85 : 0; g.fillRect(x0 + i * w / nb + .5, y0 + h - bh, w / nb - 1, bh); }); g.globalAlpha = 1;
+      g.strokeStyle = line; g.beginPath(); g.moveTo(x0, y0 + h + .5); g.lineTo(x0 + w, y0 + h + .5); g.stroke();
+      if (now != null) { const x = x0 + clamp((now - lo) / (hi - lo), 0, 1) * w; g.strokeStyle = ai; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y0 + h); g.stroke(); g.lineWidth = 1; }
+      g.fillStyle = mut; g.textAlign = 'left'; g.fillText(label, x0, y0 + h + 12);
+    };
+    hist(Pz.map(p => p.dz), 30, 90, 12, 190, 6, 124, 42, 'distance 30–90 cm', cur?.dz);
+    hist(Pz.map(p => p.lx), -20, 20, 12, 190, 76, 124, 42, 'side to side ±20 cm', cur?.lx);
+    g.textAlign = 'left';
   }
 };
 

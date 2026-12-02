@@ -27,7 +27,7 @@ const Vision = {
   feat: null, featT: 0, recent: [], data: null, refitT: 0, gp: null, gt: 0, fx: new OneEuro(.5, .006), fy: new OneEuro(.5, .006), bias: { x: 0, y: 0 },
   model: null, prof: null, pid: null, glasses: LS.get('gazeGlasses', false), TS: 1, hq: LS.get('gazeHQ', false), calib: null, preview: LS.get('camPreview', true),
 
-  async toggle(kind) {
+  async toggle(kind, noCal) {
     this[kind] = !this[kind];
     this.btns();
     if (this.gaze || this.hands) {
@@ -38,7 +38,7 @@ const Vision = {
         if (!this.gaze && !this.hands) this.stop(); return;
       }
       if (!this[kind]) return; // turned off while starting
-      if (kind === 'gaze') { this.loadProfile(); if (!this.ready()) this.calibrate(); }
+      if (kind === 'gaze') { this.loadProfile(); if (!this.ready() && !noCal) this.calibrate(); }
     } else this.stop();
     if (!this.gaze) { $('#gdot').hidden = true; this.gp = null; Look.reset(); }
     if (!this.hands) { $('#hcur').hidden = true; this.endHand(); }
@@ -246,10 +246,11 @@ const Vision = {
     if (F.blink) return;
     this.feat = F; this.featT = performance.now(); this.recent.push({ F, t: this.featT }); if (this.recent.length > 12) this.recent.shift();
     if (this.calib?.collect) this.calib.samples.push({ F, y: this.calib.target, t: performance.now() });
+    if (CalLab.on) CalLab.frame(F);
     const p = this.predict(F); if (!p) return;
     const o = GazeFilter.f({ x: p.x + this.bias.x, y: p.y + this.bias.y }, performance.now() / 1000);
     this.gp = { x: clamp(o.x, 0, innerWidth), y: clamp(o.y, 0, innerHeight) }; this.gt = performance.now(); this.fixDur = o.dur;
-    if (!this.calib) { const d = $('#gdot'); d.hidden = false; d.style.left = this.gp.x + 'px'; d.style.top = this.gp.y + 'px'; Look.update(this.gp); }
+    if (!this.calib && !CalLab.on) { const d = $('#gdot'); d.hidden = false; d.style.left = this.gp.x + 'px'; d.style.top = this.gp.y + 'px'; Look.update(this.gp); }
   },
   gazeWorld() { return this.gaze && this.gp && performance.now() - this.gt < 700 ? R.toWorld(this.gp) : null; },
   // ---- screen coordinates: labels and predictions are desktop CSS px / SU, so moving or resizing the
@@ -285,7 +286,7 @@ const Vision = {
   // and the whole model is refit with them (shifting by a shared offset made free-look error worse on
   // a real recording: head pose, not a constant offset, drives most of the error).
   nudge(sp) {
-    if (!this.gaze || !this.gp || this.calib || !this.ready() || performance.now() - this.gt > 200 || (this.fixDur || 0) < .2) return;
+    if (!this.gaze || !this.gp || this.calib || CalLab.on || !this.ready() || performance.now() - this.gt > 200 || (this.fixDur || 0) < .2) return;
     const err = clamp(2.5 * (this.model.test || this.model.medPx || 120), 220, 600);
     if (Math.hypot(sp.x - this.gp.x, sp.y - this.gp.y) > err) return;
     const now = performance.now(), y = this.toScr(sp.x, sp.y);
@@ -331,8 +332,9 @@ const Vision = {
   // error of a model on samples it wasn't fit on: average per looked-at point, then median, in px
   heldErr(g, l, w, S) {
     const by = new Map();
-    S.forEach(s => { const p = this.ray(s.F, g.q); if (!p) return; let f = this.toFrac(g.A, p); if (l && w) { const q = this.linPred(l, s.F); if (q) f = [f[0] + w * (q[0] - f[0]), f[1] + w * (q[1] - f[1])]; } const k = s.y.join(), o = by.get(k) || { y: s.y, x: 0, z: 0, n: 0 }; o.x += f[0]; o.z += f[1]; o.n++; by.set(k, o); });
-    const e = [...by.values()].filter(o => o.n >= 2).map(o => Math.hypot(o.x / o.n - o.y[0], o.z / o.n - o.y[1]) * this.SU).sort((a, b) => a - b);
+    const c = this.SU / 30; // samples within 30 px count as one looked-at point
+    S.forEach(s => { const p = this.ray(s.F, g.q); if (!p) return; let f = this.toFrac(g.A, p); if (l && w) { const q = this.linPred(l, s.F); if (q) f = [f[0] + w * (q[0] - f[0]), f[1] + w * (q[1] - f[1])]; } const k = Math.round(s.y[0] * c) + ',' + Math.round(s.y[1] * c), o = by.get(k) || { a: 0, b: 0, x: 0, z: 0, n: 0 }; o.a += s.y[0]; o.b += s.y[1]; o.x += f[0]; o.z += f[1]; o.n++; by.set(k, o); });
+    const e = [...by.values()].filter(o => o.n >= 2).map(o => Math.hypot((o.x - o.a) / o.n, (o.z - o.b) / o.n) * this.SU).sort((a, b) => a - b);
     return e.length ? e[e.length >> 1] : Infinity;
   },
   // Refit both halves on everything kept for this setup (clicks count 3×). The linear half joins (at
@@ -348,7 +350,7 @@ const Vision = {
       const g2 = fitG(D.cal, clR), l2 = g2 && this.linFit([...D.cal, ...x3(clR)]);
       if (g2 && l2) { const e0 = this.heldErr(g2, null, 0, H), c = [.5, 1].map(w => [w, this.heldErr(g2, l2, w, H)]).sort((a, b) => a[1] - b[1])[0]; mix = c[1] < .9 * e0 ? c[0] : 0; judged = true; }
     }
-    if (hold) { D.cal.push(...hold.map(s => ({ F: this.slim(s.F), y: s.y }))); if (D.cal.length > this.CAL_MAX) D.cal = this.thin(D.cal, this.CAL_MAX); this.saveData(); }
+    if (hold) { D.cal.push(...hold.map(s => ({ F: this.slim(s.F), y: s.y, ...(s.src ? { src: s.src } : {}) }))); if (D.cal.length > this.CAL_MAX) D.cal = this.thin(D.cal, this.CAL_MAX); this.saveData(); }
     const g = fitG(D.cal, D.clicks); if (!g) return null;
     const lin = mix ? this.linFit([...D.cal, ...x3(D.clicks)]) : null;
     this.model = { ...m0, q: g.q, A: g.A, medPx: g.medPx, deg: g.deg, lin, mix: lin ? mix : 0, judged: judged || m0.judged, n: D.cal.length, clicks: D.clicks.length };
